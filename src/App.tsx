@@ -1,6 +1,7 @@
 import { Routes, Route } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
 import PersistFailureBanner from './components/PersistFailureBanner';
+import { SettingsProvider } from './contexts';
 import PWAUpdatePrompt from './components/PWAUpdatePrompt';
 import GoogleAnalytics from './components/GoogleAnalytics';
 import AdminGuidePage from './pages/AdminGuidePage';
@@ -22,7 +23,14 @@ export default function App() {
       <PWAUpdatePrompt />
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/create" element={<CreatePage />} />
+        <Route
+          path="/create"
+          element={
+            <SettingsProvider>
+              <CreatePage />
+            </SettingsProvider>
+          }
+        />
         <Route path="/admin-guide" element={<AdminGuidePage />} />
         <Route path="/preview" element={<PreviewHubPage />} />
         <Route path={`/preview/${FLOW_DOCUMENT_SLUG}`} element={<PreviewFlowPage />} />

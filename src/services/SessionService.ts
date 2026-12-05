@@ -1,16 +1,5 @@
 import type { Entrant, SessionBlock, EntrantJudgeAssignments } from '../types';
-import type { SessionSettings } from '../config/timeConfig';
-import { getSessionDurationMinutes } from '../config/timeConfig';
 import { LocalStorageService } from '../utils/localStorage';
-
-export interface SessionConflict {
-  entrantId: string;
-  entrantName: string;
-  conflictingGroup: string;
-  conflictingEntrantId: string;
-  conflictingEntrantName: string;
-  timeSlot: string;
-}
 
 export class SessionService {
   /**
@@ -177,17 +166,6 @@ export class SessionService {
   }
 
   /**
-   * Initialize entrant-judge assignments
-   */
-  static initializeEntrantJudgeAssignments(entrants: Entrant[]): EntrantJudgeAssignments {
-    const assignments: EntrantJudgeAssignments = {};
-    entrants.forEach(entrant => {
-      assignments[entrant.id] = [];
-    });
-    return assignments;
-  }
-
-  /**
    * Update entrant-judge assignments based on scheduled sessions
    */
   static updateEntrantJudgeAssignments(
@@ -209,116 +187,5 @@ export class SessionService {
     });
     
     return assignments;
-  }
-
-  /**
-   * Calculate session duration in row slots
-   */
-  private static getSessionDurationRows(sessionType: string, settings?: SessionSettings): number {
-    const durationMinutes = getSessionDurationMinutes(
-      sessionType as '1xLong' | '3x20' | '3x10',
-      settings
-    );
-    return Math.ceil(durationMinutes / 5);
-  }
-
-  /**
-   * Check if two row ranges overlap
-   */
-  private static doSessionsOverlap(
-    startRow1: number, 
-    durationRows1: number, 
-    startRow2: number, 
-    durationRows2: number
-  ): boolean {
-    const endRow1 = startRow1 + durationRows1 - 1;
-    const endRow2 = startRow2 + durationRows2 - 1;
-    
-    // Check if sessions overlap (one starts before the other ends and ends after the other starts)
-    return startRow1 <= endRow2 && endRow1 >= startRow2;
-  }
-
-  /**
-   * Detect schedule conflicts between entrants and their groups to avoid
-   */
-  static detectConflicts(
-    sessions: SessionBlock[],
-    entrants: Entrant[],
-    settings?: SessionSettings
-  ): SessionConflict[] {
-    const conflicts: SessionConflict[] = [];
-
-    entrants.forEach(entrant => {
-      if (!entrant.groupsToAvoid || entrant.groupsToAvoid.length === 0) {
-        return;
-      }
-
-      const groupsToAvoidIds = entrant.groupsToAvoid;
-      const entrantSessions = sessions.filter(
-        s => s.entrantId === entrant.id && s.startRowIndex !== undefined
-      );
-      
-      entrantSessions.forEach(session => {
-        const sessionDuration = this.getSessionDurationRows(session.type, settings);
-        
-        sessions.forEach(otherSession => {
-          if (otherSession.entrantId === entrant.id) return;
-          if (otherSession.startRowIndex === undefined) return;
-          
-          const otherSessionDuration = this.getSessionDurationRows(otherSession.type, settings);
-          
-          if (this.doSessionsOverlap(
-            session.startRowIndex!, 
-            sessionDuration, 
-            otherSession.startRowIndex, 
-            otherSessionDuration
-          )) {
-            const conflictingEntrant = entrants.find(e => e.id === otherSession.entrantId);
-            if (!conflictingEntrant) return;
-            
-            // Check if the conflicting entrant's ID is in the groups to avoid
-            const hasConflict = groupsToAvoidIds.includes(conflictingEntrant.id);
-            
-            if (hasConflict) {
-              const conflictingGroup = conflictingEntrant.name;
-                            
-              conflicts.push({
-                entrantId: entrant.id,
-                entrantName: entrant.name,
-                conflictingGroup: conflictingGroup,
-                conflictingEntrantId: conflictingEntrant.id,
-                conflictingEntrantName: conflictingEntrant.name,
-                timeSlot: `Row ${session.startRowIndex}` // Convert row index to display string
-              });
-            }
-          }
-        });
-      });
-    });
-
-    return conflicts;
-  }
-
-  /**
-   * Log conflicts to console (for debugging)
-   */
-  static logConflicts(conflicts: SessionConflict[], entrants: Entrant[]): void {
-    if (!import.meta.env.DEV || conflicts.length === 0) return;
-
-    const conflictsByEntrant = conflicts.reduce((acc, conflict) => {
-      if (!acc[conflict.entrantId]) {
-        acc[conflict.entrantId] = [];
-      }
-      acc[conflict.entrantId].push(conflict);
-      return acc;
-    }, {} as Record<string, SessionConflict[]>);
-
-    Object.entries(conflictsByEntrant).forEach(([entrantId, entrantConflicts]) => {
-      const entrant = entrants.find(e => e.id === entrantId);
-      console.warn(`${entrant?.name} has ${entrantConflicts.length} conflict(s):`);
-      entrantConflicts.forEach(conflict => {
-        console.warn(`  - At ${conflict.timeSlot}: conflicting with ${conflict.conflictingEntrantName} (${conflict.conflictingGroup})`);
-      });
-    });
   }
 }

@@ -3,7 +3,7 @@ import type { SessionSettings } from '../config/timeConfig';
 import { stripLegacyEndRowIndex } from './scheduleHelpers';
 
 // Storage keys - centralized in one place
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   JUDGES: 'evalmatrix_judges',
   ENTRANTS: 'evalmatrix_entrants',
   SETTINGS: 'evalmatrix_settings',

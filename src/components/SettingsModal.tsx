@@ -20,7 +20,6 @@ interface SettingsModalProps {
   scheduledSessions: SessionBlock[];
   onCompleteReset?: () => void;
   onClearGrid?: () => void;
-  onSessionLengthsShortened?: () => void;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -36,7 +35,7 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 
-export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCompleteReset, onClearGrid, onSessionLengthsShortened }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCompleteReset, onClearGrid }: SettingsModalProps) {
   const { setSettings: setContextSettings } = useSettings();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [originalSettings, setOriginalSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -104,15 +103,12 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
       timeFormat: settings.timeFormat ?? '24h',
     };
 
-    // Persist settings before grid updates so conflict checks see new durations
+    // Conflicts are derived from context settings, so they update by themselves.
     setContextSettings(sessionSettings);
 
-    if (hasSessionLengthsChanged()) {
-      if (hasAnyLengthIncreased()) {
-        onClearGrid?.();
-      } else {
-        onSessionLengthsShortened?.();
-      }
+    // Longer sessions could overlap their neighbours: clear rather than shift.
+    if (hasSessionLengthsChanged() && hasAnyLengthIncreased()) {
+      onClearGrid?.();
     }
     
     setShowResetWarning(false);

@@ -143,11 +143,26 @@ type SessionConflictReason =
   | { type: 'room'; severity: ConflictSeverity }
   | { type: 'unpaddedChorusChange' };
 
+/** A group has feedback at the same time as a group it asked to avoid. */
+export interface SessionConflict {
+  entrantId: string;
+  entrantName: string;
+  conflictingGroup: string;
+  conflictingEntrantId: string;
+  conflictingEntrantName: string;
+  timeSlot: string;
+}
+
 export type ConflictAnalysis = {
   /** Block colour for every scheduled session (null = no conflict). */
   severityBySessionId: Map<string, ConflictSeverity | null>;
   /** Banner entries: late sessions first, then per-session issues, then judge overtime. */
   details: ConflictDetail[];
+  /**
+   * Groups-to-avoid overlaps, one per overlapping pair of sessions, from the
+   * avoiding group's side. Drives the preference pills, not block colours.
+   */
+  avoidedGroupOverlaps: SessionConflict[];
 };
 
 /** Judges assigned more than this many minutes get an overtime warning. */
@@ -329,7 +344,30 @@ export const analyzeConflicts = (
     }
   }
 
-  return { severityBySessionId, details };
+  const avoidedGroupOverlaps: SessionConflict[] = [];
+  for (const entrant of entrants) {
+    if (!entrant.groupsToAvoid?.length) continue;
+    const avoided = new Set(entrant.groupsToAvoid);
+    const avoidedSessions = scheduledSessions.filter(
+      other => other.entrantId !== entrant.id && avoided.has(other.entrantId) && entrantById.has(other.entrantId)
+    );
+    for (const session of sessionsByEntrant.get(entrant.id) ?? []) {
+      for (const other of avoidedSessions) {
+        if (!overlaps(session, other)) continue;
+        const otherEntrant = entrantById.get(other.entrantId)!;
+        avoidedGroupOverlaps.push({
+          entrantId: entrant.id,
+          entrantName: entrant.name,
+          conflictingGroup: otherEntrant.name,
+          conflictingEntrantId: otherEntrant.id,
+          conflictingEntrantName: otherEntrant.name,
+          timeSlot: `Row ${rangeOf(session).start}`,
+        });
+      }
+    }
+  }
+
+  return { severityBySessionId, details, avoidedGroupOverlaps };
 };
 
 export const buildSessionSwapUpdates = (

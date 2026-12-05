@@ -12,7 +12,7 @@ import { useSettings } from "../contexts/useSettings";
 import { useEntrant } from "../contexts/useEntrant";
 import { getSessionDurationMinutes } from "../config/timeConfig";
 import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
-import { analyzeConflicts } from "../utils/scheduleHelpers";
+import type { ConflictAnalysis } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
 //import type { SessionSettings } from "../config/timeConfig";
 
@@ -20,26 +20,19 @@ import PublishControls from "./PublishControls";
 type SessionsAreaProps = {
     judges: Judge[];
     setJudges: (judges: Judge[]) => void;
-    onScheduledSessionsChange?: (sessions: SessionBlock[]) => void;
     allSessionBlocks: SessionBlock[];
     scheduledSessions: SessionBlock[];
     onSessionBlocksReplace: (blocks: SessionBlock[], options?: { resetHistory?: boolean }) => void;
     entrantJudgeAssignments?: { [entrantId: string]: string[] };
-    scheduleConflicts?: Array<{
-        entrantId: string;
-        entrantName: string;
-        conflictingGroup: string;
-        conflictingEntrantId: string;
-        conflictingEntrantName: string;
-        timeSlot: string;
-    }>;
+    /** Computed once by useSessionManagement; shared with GridSchedule. */
+    conflictAnalysis: ConflictAnalysis;
     onUndo?: () => void;
     onRedo?: () => void;
     canUndo?: boolean;
     canRedo?: boolean;
 }
 
-export default function SessionsArea({judges, setJudges, onScheduledSessionsChange, scheduledSessions, allSessionBlocks, onSessionBlocksReplace, entrantJudgeAssignments, scheduleConflicts, onUndo, onRedo, canUndo = false, canRedo = false }: SessionsAreaProps) {
+export default function SessionsArea({judges, setJudges, scheduledSessions, allSessionBlocks, onSessionBlocksReplace, entrantJudgeAssignments, conflictAnalysis, onUndo, onRedo, canUndo = false, canRedo = false }: SessionsAreaProps) {
     //const { settings, setSettings } = useSettings();
     const { settings } = useSettings();
     const { entrants } = useEntrant();
@@ -62,17 +55,13 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
       setDraggedSessionData(null);
     }, []);
   const activeJudges = useMemo(() => judges.filter(j => j.active !== false), [judges]);
-  const conflictDetails = useMemo(
-    () => analyzeConflicts(scheduledSessions, activeJudges, entrants, settings).details,
-    [scheduledSessions, activeJudges, entrants, settings]
-  );
   const populateBlockedReason = useMemo(
     () => getPopulateBlockedReason(allSessionBlocks, activeJudges.length),
     [allSessionBlocks, activeJudges.length]
   );
   const hasRedConflicts = useMemo(
-    () => conflictDetails.some(conflict => conflict.severity === 'red'),
-    [conflictDetails]
+    () => conflictAnalysis.details.some(conflict => conflict.severity === 'red'),
+    [conflictAnalysis]
   );
 
     useEffect(() => {
@@ -106,13 +95,6 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
         const totalSpanMinutes = totalSpanRows * 5; // Convert back to minutes
         setTotalDuration(totalSpanMinutes);
     }, [scheduledSessions, settings]);
-
-    // Notify parent when sessions change
-    useEffect(() => {
-        if (onScheduledSessionsChange) {
-            onScheduledSessionsChange(scheduledSessions);
-        }
-    }, [scheduledSessions, onScheduledSessionsChange]);
 
   useEffect(() => {
     if (hasRedConflicts) {
@@ -164,12 +146,12 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
     ];
 
     const handlePrintMatrix = async () => {
-        await generatePDF(scheduledSessions, activeJudges, ['matrix'], entrantJudgeAssignments, allSessionBlocks, scheduleConflicts);
+        await generatePDF(scheduledSessions, activeJudges, ['matrix'], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
     };
 
     const handleGenerateReport = async (reportId: string) => {
         setShowPrintDropdown(false);
-        await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, scheduleConflicts);
+        await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
     };
 
     /*const handlePopulateGrid = (allSessionBlocks: SessionBlock[], judges: Judge[], onSessionBlockUpdate: (sessionBlock: SessionBlock) => void, sessionSettings?: SessionSettings) => {
@@ -362,6 +344,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
             draggedSessionDataRef={draggedSessionDataRef}
             scheduledSessions={scheduledSessions}
             allSessionBlocks={allSessionBlocks}
+            conflictAnalysis={conflictAnalysis}
             onSessionBlocksReplace={onSessionBlocksReplace}
             onSessionDragStart={beginSessionDrag}
           />
