@@ -1,26 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const blobs = new Map<string, string>();
+/** In-memory blob stores by name. */
+const stores = new Map<string, Map<string, string>>();
+const storeNamed = (name: string) => {
+  if (!stores.has(name)) stores.set(name, new Map());
+  return stores.get(name)!;
+};
+const blobs = storeNamed('published-schedules');
+const rateLimitBlobs = storeNamed('rate-limits');
+const listCalls: string[] = [];
 
 vi.mock('@netlify/blobs', () => ({
-  getStore: () => ({
-    get: async (key: string) => {
-      const raw = blobs.get(key);
-      return raw === undefined ? null : JSON.parse(raw);
-    },
-    set: async (key: string, value: string, opts?: { onlyIfNew?: boolean }) => {
-      if (opts?.onlyIfNew && blobs.has(key)) return { modified: false };
-      blobs.set(key, value);
-      return { modified: true };
-    },
-    setJSON: async (key: string, value: unknown) => {
-      blobs.set(key, JSON.stringify(value));
-    },
-    delete: async (key: string) => {
-      blobs.delete(key);
-    },
-    list: async () => ({ blobs: [] }),
-  }),
+  getStore: (name: string) => {
+    const store = storeNamed(name);
+    return {
+      get: async (key: string) => {
+        const raw = store.get(key);
+        return raw === undefined ? null : JSON.parse(raw);
+      },
+      set: async (key: string, value: string, opts?: { onlyIfNew?: boolean }) => {
+        if (opts?.onlyIfNew && store.has(key)) return { modified: false };
+        store.set(key, value);
+        return { modified: true };
+      },
+      setJSON: async (key: string, value: unknown) => {
+        store.set(key, JSON.stringify(value));
+      },
+      delete: async (key: string) => {
+        store.delete(key);
+      },
+      list: async () => {
+        listCalls.push(name);
+        return { blobs: [] };
+      },
+    };
+  },
 }));
 
 const purgeCache = vi.fn<(options: { tags: string[] }) => Promise<void>>(async () => {});
@@ -32,7 +46,6 @@ const DAY = 24 * 60 * 60 * 1000;
 const CODE = 'ABC234';
 const OWNER = 'a'.repeat(48);
 const STRANGER = 'b'.repeat(48);
-const context = { waitUntil: (p: Promise<unknown>) => p } as never;
 
 const emptyPayload = {
   version: 1,
@@ -51,8 +64,7 @@ function call(method: string, body?: unknown, ip = `ip-${Math.random()}`) {
       method,
       headers: { 'Content-Type': 'application/json', 'x-nf-client-connection-ip': ip },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-    context
+    })
   );
 }
 
@@ -61,7 +73,8 @@ const status = (editToken: string) => call('POST', { editToken });
 
 describe('schedules function', () => {
   beforeEach(() => {
-    blobs.clear();
+    stores.forEach((store) => store.clear());
+    listCalls.length = 0;
     purgeCache.mockReset();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
@@ -216,7 +229,7 @@ describe('schedules function', () => {
       for (let i = 0; i < 100; i++) {
         expect((await call('GET', undefined, SHARED_IP)).status).toBe(200);
       }
-      expect([...blobs.keys()].some((key) => key.startsWith('_rl:GET'))).toBe(false);
+      expect([...rateLimitBlobs.keys()].some((key) => key.startsWith('_rl:GET'))).toBe(false);
     });
 
     it('limits repeated misses from one IP', async () => {
@@ -226,6 +239,21 @@ describe('schedules function', () => {
       const limited = await call('GET', undefined, SHARED_IP);
       expect(limited.status).toBe(429);
       expect(limited.headers.get('Retry-After')).toBe('60');
+    });
+
+    it('keeps counters out of the schedules store', async () => {
+      await call('GET', undefined, SHARED_IP);
+      await publish(OWNER);
+      expect([...rateLimitBlobs.keys()].every((key) => key.startsWith('_rl:'))).toBe(true);
+      expect(rateLimitBlobs.size).toBe(2);
+      expect([...blobs.keys()]).toEqual([CODE]);
+    });
+
+    it('does no cleanup listing on the request path', async () => {
+      await call('GET');
+      await publish(OWNER);
+      await status(OWNER);
+      expect(listCalls).toEqual([]);
     });
   });
 });

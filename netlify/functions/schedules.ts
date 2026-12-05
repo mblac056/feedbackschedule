@@ -1,8 +1,13 @@
-import { purgeCache, type Context } from '@netlify/functions';
+import { purgeCache } from '@netlify/functions';
 import { getStore } from '@netlify/blobs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { parsePublishedSchedulePayload, PayloadValidationError } from '../../src/utils/publishedScheduleSchema';
-import { deleteStaleRateLimitBlobs } from '../../src/utils/rateLimitBlobs';
+import {
+  rateLimitBucket,
+  RATE_LIMIT_KEY_PREFIX,
+  RATE_LIMIT_STORE,
+  SCHEDULES_STORE,
+} from '../../src/utils/rateLimitBlobs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Published schedules live this long after their last publish. */
@@ -13,7 +18,6 @@ const CODE_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAX_BODY_CHARS = 512_000;
 const GET_RATE_LIMIT = 60;
 const PUT_RATE_LIMIT = 15;
-const RATE_WINDOW_MS = 60_000;
 /** Netlify's CDN serves a published schedule this long without invoking the function. */
 const CDN_TTL_SECONDS = 60;
 /** ...and may keep serving it this much longer while it refreshes in the background. */
@@ -138,16 +142,18 @@ function clientIp(req: Request): string {
   );
 }
 
-async function enforceRateLimit(
-  req: Request,
-  store: ReturnType<typeof getStore>,
-  kind: 'GET' | 'PUT'
-): Promise<Response | null> {
+/**
+ * Fixed-window counter per IP. Best effort by design: the read-increment-write
+ * is not atomic, so simultaneous requests can undercount a burst slightly.
+ * That is fine for a soft brake on abuse; stale windows are swept by the
+ * cleanup-rate-limits scheduled function.
+ */
+async function enforceRateLimit(req: Request, kind: 'GET' | 'PUT'): Promise<Response | null> {
   // POST (status check) shares the PUT budget.
   const limit = kind === 'GET' ? GET_RATE_LIMIT : PUT_RATE_LIMIT;
-  const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
+  const store = getStore(RATE_LIMIT_STORE);
   const ipHash = hashToken(clientIp(req)).slice(0, 16);
-  const key = `_rl:${kind}:${ipHash}:${bucket}`;
+  const key = `${RATE_LIMIT_KEY_PREFIX}${kind}:${ipHash}:${rateLimitBucket()}`;
   const current = (await store.get(key, { type: 'json' })) as { n?: number } | null;
   const n = (current?.n ?? 0) + 1;
   if (n > limit) {
@@ -158,13 +164,9 @@ async function enforceRateLimit(
 }
 
 /** Fails open: a broken limiter must not take the API down with it. */
-async function checkRateLimit(
-  req: Request,
-  store: ReturnType<typeof getStore>,
-  kind: 'GET' | 'PUT'
-): Promise<Response | null> {
+async function checkRateLimit(req: Request, kind: 'GET' | 'PUT'): Promise<Response | null> {
   try {
-    return await enforceRateLimit(req, store, kind);
+    return await enforceRateLimit(req, kind);
   } catch (error) {
     console.error('Rate limit check failed', error);
     return null;
@@ -222,7 +224,7 @@ function sessionCountOf(payload: unknown): number {
   return Array.isArray(sessions) ? sessions.length : 0;
 }
 
-export default async (req: Request, context: Context) => {
+export default async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('', { status: 204, headers: { ...noCacheHeaders(), ...corsHeaders(req) } });
   }
@@ -234,19 +236,13 @@ export default async (req: Request, context: Context) => {
     return json(req, 400, { error: 'Invalid code' });
   }
 
-  const store = getStore('published-schedules');
-  const rateLimitBucket = Math.floor(Date.now() / RATE_WINDOW_MS);
-  context.waitUntil(
-    deleteStaleRateLimitBlobs(store, rateLimitBucket).catch((error) => {
-      console.error('Rate limit blob cleanup failed', error);
-    })
-  );
+  const store = getStore(SCHEDULES_STORE);
 
   if (req.method === 'GET') {
     // Only failed lookups count against the GET limit: viewers sharing venue
     // Wi-Fi (one NAT IP) must not lock each other out of a real schedule.
     const notFound = async (error: string) =>
-      (await checkRateLimit(req, store, 'GET')) ?? json(req, 404, { error });
+      (await checkRateLimit(req, 'GET')) ?? json(req, 404, { error });
 
     const raw = await store.get(code, { type: 'json' });
     if (!raw) return notFound('Not found');
@@ -271,7 +267,7 @@ export default async (req: Request, context: Context) => {
     return cacheableJson(req, code, { payload: record.payload, updatedAt: record.updatedAt });
   }
 
-  const limited = await checkRateLimit(req, store, 'PUT');
+  const limited = await checkRateLimit(req, 'PUT');
   if (limited) return limited;
 
   if (req.method === 'POST') {
