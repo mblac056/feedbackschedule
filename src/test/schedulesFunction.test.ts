@@ -23,6 +23,9 @@ vi.mock('@netlify/blobs', () => ({
   }),
 }));
 
+const purgeCache = vi.fn<(options: { tags: string[] }) => Promise<void>>(async () => {});
+vi.mock('@netlify/functions', () => ({ purgeCache }));
+
 const { default: handler } = await import('../../netlify/functions/schedules');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,11 +45,11 @@ const emptyPayload = {
   slugIndex: {},
 };
 
-function call(method: string, body?: unknown) {
+function call(method: string, body?: unknown, ip = `ip-${Math.random()}`) {
   return handler(
     new Request(`https://feedbackschedule.com/api/schedules/${CODE}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'x-nf-client-connection-ip': `ip-${Math.random()}` },
+      headers: { 'Content-Type': 'application/json', 'x-nf-client-connection-ip': ip },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     context
@@ -59,6 +62,7 @@ const status = (editToken: string) => call('POST', { editToken });
 describe('schedules function', () => {
   beforeEach(() => {
     blobs.clear();
+    purgeCache.mockReset();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
   });
@@ -149,5 +153,79 @@ describe('schedules function', () => {
 
   it('returns 404 for status on an unknown code', async () => {
     expect((await status(OWNER)).status).toBe(404);
+  });
+
+  describe('CDN caching', () => {
+    it('lets the CDN cache a live schedule under its code tag', async () => {
+      await publish(OWNER);
+      const res = await call('GET');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
+      expect(res.headers.get('Netlify-CDN-Cache-Control')).toBe(
+        'public, s-maxage=60, stale-while-revalidate=300, durable'
+      );
+      expect(res.headers.get('Netlify-Cache-Tag')).toBe(`schedule-${CODE}`);
+      expect(res.headers.get('Netlify-Vary')).toBe('header=Origin');
+      expect(res.headers.get('Pragma')).toBeNull();
+    });
+
+    it('never caches misses, so a code published later is visible at once', async () => {
+      const res = await call('GET');
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(res.headers.get('Netlify-CDN-Cache-Control')).toBeNull();
+    });
+
+    it('never caches status checks or publishes', async () => {
+      const put = await publish(OWNER);
+      const post = await status(OWNER);
+      for (const res of [put, post]) {
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+        expect(res.headers.get('Netlify-CDN-Cache-Control')).toBeNull();
+      }
+    });
+
+    it('purges the code tag on publish and republish', async () => {
+      await publish(OWNER);
+      await publish(OWNER);
+      expect(purgeCache).toHaveBeenCalledTimes(2);
+      expect(purgeCache).toHaveBeenCalledWith({ tags: [`schedule-${CODE}`] });
+    });
+
+    it('does not purge when the publish is rejected', async () => {
+      await publish(OWNER);
+      purgeCache.mockClear();
+      expect((await publish(STRANGER)).status).toBe(403);
+      expect(purgeCache).not.toHaveBeenCalled();
+    });
+
+    it('still publishes when the purge fails', async () => {
+      purgeCache.mockRejectedValueOnce(new Error('no token'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect((await publish(OWNER)).status).toBe(200);
+      expect(errorSpy).toHaveBeenCalledWith('CDN cache purge failed', expect.anything());
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe('GET rate limit', () => {
+    const SHARED_IP = '203.0.113.7';
+
+    it('does not limit viewers of a live schedule behind one IP', async () => {
+      await publish(OWNER);
+      for (let i = 0; i < 100; i++) {
+        expect((await call('GET', undefined, SHARED_IP)).status).toBe(200);
+      }
+      expect([...blobs.keys()].some((key) => key.startsWith('_rl:GET'))).toBe(false);
+    });
+
+    it('limits repeated misses from one IP', async () => {
+      for (let i = 0; i < 60; i++) {
+        expect((await call('GET', undefined, SHARED_IP)).status).toBe(404);
+      }
+      const limited = await call('GET', undefined, SHARED_IP);
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get('Retry-After')).toBe('60');
+    });
   });
 });
