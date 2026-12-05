@@ -52,9 +52,6 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
     const hasEstimatedPOSColumn = Object.prototype.hasOwnProperty.call(firstRow, 'Estimated POS');
     const hasEvalOnlyColumn = Object.prototype.hasOwnProperty.call(firstRow, 'Score/Eval-Only?');
 
-    console.log('DRCJ Import: Starting processing of', rows.length, 'rows');
-    console.log('DRCJ Import: Available columns:', Object.keys(rows[0] || {}));
-
     // First pass: create all entrants without groups to avoid
     const entrants: Entrant[] = [];
     const warnings: string[] = [];
@@ -64,18 +61,10 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
       const groupName = row['Group Name']?.trim();
       const estimated_pos: number = Number(row['Estimated POS']);
 
-      console.log(`DRCJ Import: Processing row ${index + 2}:`, {
-        groupName,
-        oa: row['OA'],
-        sharedMembers: row['Shared Members'],
-        allColumns: Object.keys(row)
-      });
-
       // Skip rows with no group name
       if (!groupName) {
         rowsSkipped++;
         warnings.push(`Row ${index + 2}: Skipped - no group name provided`);
-        console.log(`DRCJ Import: Row ${index + 2} - SKIPPED (no group name)`);
         return;
       }
 
@@ -108,11 +97,7 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
       };
 
       entrants.push(entrant);
-      console.log(`DRCJ Import: Row ${index + 2} - Created entrant:`, entrant);
     });
-
-    console.log('DRCJ Import: Total unique groups found:', entrants.length);
-    console.log('DRCJ Import: Group names:', entrants.map(e => e.name));
 
     // Second pass: process shared members using robust name-to-ID mapping
     const nameToIdMapper = createNameToIdMapper([], entrants); // Use newly created entrants
@@ -126,13 +111,11 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
 
       const sharedMembers = row['Shared Members']?.trim();
       if (sharedMembers) {
-        console.log(`DRCJ Import: Row ${index + 2} - Processing shared members: "${sharedMembers}"`);
 
         // Split by comma and check each member against all group names
         const sharedMemberNames = sharedMembers.split(',').map(name => name.trim());
 
         sharedMemberNames.forEach(memberName => {
-          console.log(`DRCJ Import: Row ${index + 2} - Checking member: "${memberName}"`);
 
           // Use robust name-to-ID mapping
           const groupToAvoidId = nameToIdMapper.findIdByName(memberName);
@@ -141,32 +124,20 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
             // Add the ID if not already present
             if (!entrant.groupsToAvoid.includes(groupToAvoidId)) {
               entrant.groupsToAvoid.push(groupToAvoidId);
-              console.log(`DRCJ Import: Row ${index + 2} - Added to groups to avoid: "${memberName}" (ID: ${groupToAvoidId})`);
             }
 
             // Reciprocal: also add this entrant to the other group's avoidance list
             const otherEntrant = entrants.find(e => e.id === groupToAvoidId);
             if (otherEntrant && !otherEntrant.groupsToAvoid.includes(entrant.id)) {
               otherEntrant.groupsToAvoid.push(entrant.id);
-              console.log(`DRCJ Import: Row ${index + 2} - Added reciprocal avoid: "${otherEntrant.name}" now avoids "${entrant.name}"`);
             }
-          } else if (groupToAvoidId === entrant.id) {
-            console.log(`DRCJ Import: Row ${index + 2} - Skipped self-reference: "${memberName}"`);
-          } else {
-            console.log(`DRCJ Import: Row ${index + 2} - No match found for: "${memberName}"`);
+          } else if (!groupToAvoidId) {
+            // A group listing itself is ignored; only unknown names warn.
             warnings.push(`Row ${index + 2}: Shared member "${memberName}" not found in imported groups`);
           }
         });
 
-        console.log(`DRCJ Import: Row ${index + 2} - Final groups to avoid IDs:`, entrant.groupsToAvoid);
       }
-    });
-
-    console.log('DRCJ Import: Final results:', {
-      totalRows: rows.length,
-      entrantsCreated: entrants.length,
-      rowsSkipped,
-      warnings: warnings.length
     });
 
     return {

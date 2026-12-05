@@ -103,10 +103,8 @@ export class SessionService {
    * Clean up session blocks that reference non-existent entrants
    */
   static cleanSessionBlocks(sessionBlocks: SessionBlock[], entrants: Entrant[]): SessionBlock[] {
-    return sessionBlocks.filter(block => 
-      block && block.entrantId && 
-      entrants.find(entrant => entrant.id === block.entrantId) !== undefined
-    );
+    const entrantIds = new Set(entrants.map(entrant => entrant.id));
+    return sessionBlocks.filter(block => block?.entrantId && entrantIds.has(block.entrantId));
   }
 
   /**

@@ -188,7 +188,6 @@ export default function SessionBlock({
   };
 
   const handleSessionTypeChange = (newType: '1xLong' | '3x20' | '3x10') => {
-    console.log(`Changing session type from ${type} to ${newType} for entrant ${entrant.name}`);
     if (onSessionTypeChange) {
       onSessionTypeChange(entrant.id, type, newType);
     }
@@ -268,7 +267,6 @@ export default function SessionBlock({
             {preferenceIndicator.number}
           </div>
         ) : null}
-        {/* Removed the X button - sessions will now be removed by dragging back to UnassignedSessions */}
         <div className="font-semibold text-sm truncate">
           {entrant.name} {type === '3x10' && settings.moving === "judges" && entrant.roomNumber && `(${entrant.roomNumber})`}
         </div>

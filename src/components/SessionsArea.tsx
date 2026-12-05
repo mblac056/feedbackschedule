@@ -9,11 +9,10 @@ import { FaChevronDown } from "react-icons/fa";
 import { LuRedo2, LuUndo2 } from "react-icons/lu";
 import { useSettings } from "../contexts/useSettings";
 import { useEntrant } from "../contexts/useEntrant";
-import { getSessionDurationMinutes } from "../config/timeConfig";
+import { getSessionDurationMinutes, TIME_CONFIG } from "../config/timeConfig";
 import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
-import type { ConflictAnalysis } from "../utils/scheduleHelpers";
+import { OVERTIME_THRESHOLD_MINUTES, type ConflictAnalysis } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
-//import type { SessionSettings } from "../config/timeConfig";
 
 
 type SessionsAreaProps = {
@@ -32,7 +31,6 @@ type SessionsAreaProps = {
 }
 
 export default function SessionsArea({judges, setJudges, scheduledSessions, allSessionBlocks, onSessionBlocksReplace, entrantJudgeAssignments, conflictAnalysis, onUndo, onRedo, canUndo = false, canRedo = false }: SessionsAreaProps) {
-    //const { settings, setSettings } = useSettings();
     const { settings } = useSettings();
     const { entrants } = useEntrant();
     const [draggedSessionData, setDraggedSessionData] = useState<DraggedSessionData | null>(null);
@@ -81,8 +79,7 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
         scheduledSessions.forEach(session => {
             const startRow = session.startRowIndex!;
             const sessionDuration = getSessionDurationMinutesFromSettings(session.type);
-            // Convert duration from minutes to row slots (assuming 5-minute slots)
-            const sessionDurationRows = Math.ceil(sessionDuration / 5);
+            const sessionDurationRows = Math.ceil(sessionDuration / TIME_CONFIG.MINUTES_PER_SLOT);
             const endRow = startRow + sessionDurationRows - 1;
 
             earliestStartRow = Math.min(earliestStartRow, startRow);
@@ -91,7 +88,7 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
 
         // Convert row span back to minutes for display
         const totalSpanRows = latestEndRow - earliestStartRow + 1;
-        const totalSpanMinutes = totalSpanRows * 5; // Convert back to minutes
+        const totalSpanMinutes = totalSpanRows * TIME_CONFIG.MINUTES_PER_SLOT;
         setTotalDuration(totalSpanMinutes);
     }, [scheduledSessions, settings]);
 
@@ -156,32 +153,6 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
         const generatePDF = await loadGeneratePDF();
         await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
     };
-
-    /*const handlePopulateGrid = (allSessionBlocks: SessionBlock[], judges: Judge[], onSessionBlockUpdate: (sessionBlock: SessionBlock) => void, sessionSettings?: SessionSettings) => {
-      // Determine if the majority of groups are Chorus or Quartet
-      const groupTypeQuartet3x20and3x10 = allSessionBlocks.filter(block => block.groupType === 'Quartet' && block.type !== '1xLong').length/3;
-      const groupTypeQuartet1xLong = allSessionBlocks.filter(block => block.groupType === 'Quartet' && block.type === '1xLong').length;
-      const groupTypeQuartet = groupTypeQuartet3x20and3x10 + groupTypeQuartet1xLong;
-      const groupTypeChorus3x20and3x10 = allSessionBlocks.filter(block => block.groupType === 'Chorus' && block.type !== '1xLong').length/3;
-      const groupTypeChorus1xLong = allSessionBlocks.filter(block => block.groupType === 'Chorus' && block.type === '1xLong').length;
-      const groupTypeChorus = groupTypeChorus3x20and3x10 + groupTypeChorus1xLong;
-      // If majority of groups are Chorus, set format to Judges moving to Groups
-      if(groupTypeChorus > groupTypeQuartet) {
-          const movingType: 'judges' | 'groups' = 'judges';
-          const newSettings = { ...settings, moving: movingType };
-          setSettings(newSettings);
-          saveSettings(newSettings);
-      } else {
-          const movingType: 'judges' | 'groups' = 'groups';
-          const newSettings = { ...settings, moving: movingType };
-          setSettings(newSettings);
-          saveSettings(newSettings);
-      }
-
-      populateGrid(allSessionBlocks, judges, onSessionBlockUpdate, sessionSettings);
-    }*/
-
-
 
     // Close dropdown when clicking outside
     useEffect(() => {
@@ -261,7 +232,6 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                     if (result.judges.length > 0) {
                       handleJudgesReorder(result.judges);
                     }
-                    //handlePopulateGrid(allSessionBlocks, judges, onSessionBlockUpdate, settings);
                   }}>
                     Populate Grid
                   </button>
@@ -333,7 +303,7 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
               </span>
             </div>            
             {totalDuration > 0 && (
-              <div className={`text-gray-600 dark:text-gray-400 text-lg ${totalDuration > 120 && 'text-red-500 dark:text-red-400'} w-full md:w-auto`}>
+              <div className={`text-gray-600 dark:text-gray-400 text-lg ${totalDuration > OVERTIME_THRESHOLD_MINUTES && 'text-red-500 dark:text-red-400'} w-full md:w-auto`}>
                 Total Length: <span className="font-bold">{Math.floor(totalDuration / 60) !== 0 && `${Math.floor(totalDuration / 60)}h `}{totalDuration % 60 !== 0 && `${totalDuration % 60}m`}</span>
               </div>
             )}

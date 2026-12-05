@@ -24,7 +24,7 @@ function EditorServiceWorker() {
     },
     onRegisterError(error: Error) {
       if (import.meta.env.DEV) {
-        console.log('SW registration error', error);
+        console.error('SW registration error', error);
       }
     },
   })
