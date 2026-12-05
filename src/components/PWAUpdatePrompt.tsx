@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { hasEditorData, isEditorPath } from '../utils/serviceWorkerScope';
 
-const EDITOR_PREFIXES = ['/create', '/preview', '/admin-guide'];
-
+/**
+ * The service worker exists for offline editing, so only editor routes
+ * register it. Public viewers can't read a schedule offline anyway (the API
+ * is network-only) and shouldn't precache the whole editor in the background.
+ */
 export default function PWAUpdatePrompt() {
   const location = useLocation();
-  const isEditor = EDITOR_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
+  return isEditorPath(location.pathname) ? <EditorServiceWorker /> : <RetireViewerServiceWorker />;
+}
+
+function EditorServiceWorker() {
   const {
     offlineReady: [offlineReady],
     needRefresh: [needRefresh, setNeedRefresh],
@@ -25,18 +32,10 @@ export default function PWAUpdatePrompt() {
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false)
 
   useEffect(() => {
-    if (!needRefresh) return;
-    if (isEditor) {
-      setShowUpdatePrompt(true);
-      return;
-    }
-    void updateServiceWorker(true);
-  }, [needRefresh, isEditor, updateServiceWorker])
+    if (needRefresh) setShowUpdatePrompt(true);
+  }, [needRefresh])
 
-  if (isEditor && !showUpdatePrompt && !offlineReady) {
-    return null
-  }
-  if (!isEditor) {
+  if (!showUpdatePrompt && !offlineReady) {
     return null
   }
 
@@ -75,4 +74,33 @@ export default function PWAUpdatePrompt() {
       )}
     </div>
   )
+}
+
+/**
+ * Earlier versions registered the service worker on public pages too. Remove
+ * it, and its caches, for viewers who have never used the editor. Admins keep
+ * theirs for offline editing.
+ */
+function RetireViewerServiceWorker() {
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || hasEditorData()) return;
+    void (async () => {
+      try {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        if (registrations.length === 0) return;
+        await Promise.all(registrations.map((registration) => registration.unregister()));
+        if ('caches' in window) {
+          const names = await caches.keys();
+          await Promise.all(
+            names
+              .filter((name) => name.startsWith('workbox-') || name.endsWith('-fonts-cache'))
+              .map((name) => caches.delete(name))
+          );
+        }
+      } catch {
+        // Best effort: a leftover service worker is harmless.
+      }
+    })();
+  }, []);
+  return null;
 }

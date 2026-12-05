@@ -5,7 +5,7 @@ import type { Judge, SessionBlock } from "../types";
 //import { saveJudges, clearGrid, saveSettings } from "../utils/localStorage";
 import { saveJudges, clearGrid } from "../utils/localStorage";
 import type { DraggedSessionData } from "../types";
-import { generatePDF } from "../utils/printFiles";
+import { importWithReload } from "../utils/lazyWithReload";
 import { FaChevronDown } from "react-icons/fa";
 import { LuRedo2, LuUndo2 } from "react-icons/lu";
 import { useSettings } from "../contexts/useSettings";
@@ -145,12 +145,17 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
           : []),
     ];
 
+    // The PDF libraries are large: load them on first print, not with the editor.
+    const loadGeneratePDF = async () => (await importWithReload(() => import("../utils/printFiles"))).generatePDF;
+
     const handlePrintMatrix = async () => {
+        const generatePDF = await loadGeneratePDF();
         await generatePDF(scheduledSessions, activeJudges, ['matrix'], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
     };
 
     const handleGenerateReport = async (reportId: string) => {
         setShowPrintDropdown(false);
+        const generatePDF = await loadGeneratePDF();
         await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
     };
 
