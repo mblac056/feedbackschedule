@@ -2,6 +2,27 @@ import { getSessionDurationSlots } from "../config/timeConfig";
 import type { SessionBlock, Judge, Entrant} from "../types";
 import type { SessionSettings } from "../config/timeConfig";
 
+/** 3x10 / 3x20 sessions rotate through pods of this many judges. */
+export const JUDGES_PER_POD = 3;
+
+/**
+ * Why the grid cannot be auto-populated with these judges, or null if it can.
+ * 3x10 / 3x20 sessions need at least one full pod; 1xLong sessions need any active judge.
+ */
+export const getPopulateBlockedReason = (
+  allSessionBlocks: SessionBlock[],
+  activeJudgeCount: number
+): string | null => {
+  if (allSessionBlocks.length === 0) return null;
+  const needsPods = allSessionBlocks.some(block => block.type !== '1xLong');
+  if (needsPods && activeJudgeCount < JUDGES_PER_POD) {
+    return `Populate Grid needs at least ${JUDGES_PER_POD} active judges for 3×10 / 3×20 sessions.`;
+  }
+  if (activeJudgeCount === 0) {
+    return 'Populate Grid needs at least one active judge.';
+  }
+  return null;
+};
 
 export const populateGrid = (
   allSessionBlocks: SessionBlock[],
@@ -323,6 +344,11 @@ const generateScheduleMatrix = (pods: Array<string>[], judges: Judge[], threeX10
     
     // Renumber the groups in this pod's assignments
     lastGroupIndex = renumberGroups(judgeAssignments, lastGroupIndex);
+
+    // Without a full pod of judges these groups cannot be placed. Keep the group
+    // numbering advancing (so 1xLong numbers still line up with getGroupTypes)
+    // and leave the pod's blocks unscheduled.
+    if (judges.length < JUDGES_PER_POD) continue;
     
     // Find the next available set of 3 judges (complete judge sets only)
     const judgeSlotCounts = judgeSchedules.map(schedule => schedule.length);
@@ -381,7 +407,7 @@ const clearTrailingByeSlots = (judgeSchedules: number[][]) => {
 }
 
 const assign1xLongGroups = (judgeSchedules: number[][], oneXLongCount: number, oneXLongHeight: number, startGroupNumber: number) => {
-  if (oneXLongCount === 0) return;
+  if (oneXLongCount === 0 || judgeSchedules.length === 0) return;
   
   for (let i = 0; i < oneXLongCount; i++) {
     // Find the judge with the fewest slots assigned

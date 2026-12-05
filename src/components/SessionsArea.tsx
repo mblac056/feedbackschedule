@@ -11,7 +11,7 @@ import { LuRedo2, LuUndo2 } from "react-icons/lu";
 import { useSettings } from "../contexts/useSettings";
 import { useEntrant } from "../contexts/useEntrant";
 import { getSessionDurationMinutes } from "../config/timeConfig";
-import { populateGrid } from "../utils/populateGrid";
+import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
 import { getConflictDetails } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
 //import type { SessionSettings } from "../config/timeConfig";
@@ -65,6 +65,10 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
   const conflictDetails = useMemo(
     () => getConflictDetails(scheduledSessions, activeJudges, entrants, settings),
     [scheduledSessions, activeJudges, entrants, settings]
+  );
+  const populateBlockedReason = useMemo(
+    () => getPopulateBlockedReason(allSessionBlocks, activeJudges.length),
+    [allSessionBlocks, activeJudges.length]
   );
   const hasRedConflicts = useMemo(
     () => conflictDetails.some(conflict => conflict.severity === 'red'),
@@ -256,7 +260,17 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
                     Clear Grid
                   </button>
                 </>) : (
-                  <button className="bg-[var(--primary-color)] text-white px-4 py-2 rounded-md hover:bg-[var(--primary-color-dark)] focus:ring-2 focus:ring-[var(--primary-color)] focus:ring-offset-2 transition-colors" onClick={() => {
+                  <button
+                    type="button"
+                    className={`px-4 py-2 rounded-md transition-colors ${
+                      populateBlockedReason
+                        ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        : 'bg-[var(--primary-color)] text-white hover:bg-[var(--primary-color-dark)] focus:ring-2 focus:ring-[var(--primary-color)] focus:ring-offset-2'
+                    }`}
+                    disabled={populateBlockedReason !== null}
+                    title={populateBlockedReason ?? undefined}
+                    onClick={() => {
+                    if (populateBlockedReason) return;
                     window.dispatchEvent(new Event('evalmatrix:flush-persist'));
                     const result = populateGrid(allSessionBlocks, activeJudges, entrants, settings);
                     onSessionBlocksReplace(result.blocks, { resetHistory: true });
