@@ -69,10 +69,10 @@ export default defineConfig({
           },
         ],
       },
+      // No service worker under `npm run dev`; test PWA behaviour with
+      // `npm run build && npm run preview`.
       devOptions: {
-        enabled: true,
-        type: 'module',
-        suppressWarnings: true,
+        enabled: false,
       },
     }),
   ],
