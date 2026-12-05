@@ -10,7 +10,7 @@ import {
   getEntrantIdsAssignedToJudge,
   getReversePreferenceIndicator,
 } from '../utils/judgePreferenceIndicator';
-import { getConflictDetails, getJudgeAssignedTime, getSessionConflictSeverity } from '../utils/scheduleHelpers';
+import { analyzeConflicts, getJudgeAssignedTime } from '../utils/scheduleHelpers';
 import ConflictBanners from './grid/components/ConflictBanners';
 import DragPreviewOverlay from './grid/components/DragPreviewOverlay';
 import JudgeColumnHeader from './grid/components/JudgeColumnHeader';
@@ -143,8 +143,8 @@ export default function GridSchedule({
     }
   }, [selectedEntrant, draggedSessionData, scheduledSessions, setSelectedEntrant]);
 
-  const conflictDetails = useMemo(
-    () => getConflictDetails(scheduledSessions, judges, entrants, settings),
+  const { details: conflictDetails, severityBySessionId: conflictSeverityBySessionId } = useMemo(
+    () => analyzeConflicts(scheduledSessions, judges, entrants, settings),
     [scheduledSessions, judges, entrants, settings]
   );
   const redConflicts = useMemo(
@@ -155,16 +155,6 @@ export default function GridSchedule({
     () => conflictDetails.filter((conflict) => conflict.severity === 'yellow'),
     [conflictDetails]
   );
-  const conflictSeverityBySessionId = useMemo(() => {
-    const map = new Map<string, 'red' | 'yellow' | null>();
-    for (const session of scheduledSessions) {
-      map.set(
-        session.id,
-        getSessionConflictSeverity(session, scheduledSessions, judges, entrants, settings)
-      );
-    }
-    return map;
-  }, [scheduledSessions, judges, entrants, settings]);
   const timeSlots = useMemo(
     () => generateTimeSlots(settings.startTime, settings.timeFormat),
     [settings.startTime, settings.timeFormat]

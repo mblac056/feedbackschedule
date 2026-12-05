@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionSettings } from '../config/timeConfig';
 import type { Entrant, Judge, SessionBlock } from '../types';
 import {
-  getConflictDetails,
-  getSessionConflictSeverity,
-  normalizeRoomKey,
-  roomsMatch,
+  analyzeConflicts,
   stripLegacyEndRowIndex
 } from './scheduleHelpers';
 
@@ -55,23 +52,6 @@ function session(
   };
 }
 
-describe('roomsMatch', () => {
-  it('matches rooms case-insensitively', () => {
-    expect(roomsMatch('VAlencia Ballroom', 'Valencia Ballroom')).toBe(true);
-    expect(normalizeRoomKey('VAlencia Ballroom')).toBe('valencia ballroom');
-  });
-
-  it('does not match different rooms', () => {
-    expect(roomsMatch('Valencia Ballroom', 'Orlando Ballroom')).toBe(false);
-  });
-
-  it('returns false when either room is missing', () => {
-    expect(roomsMatch(undefined, 'Valencia')).toBe(false);
-    expect(roomsMatch('Valencia', undefined)).toBe(false);
-    expect(roomsMatch('', 'Valencia')).toBe(false);
-  });
-});
-
 describe('room conflict casing', () => {
   it('flags overlapping sessions with case-variant room names', () => {
     const entrants = [
@@ -83,11 +63,10 @@ describe('room conflict casing', () => {
       session('s2', 'e2', 'j2', 0)
     ];
 
-    expect(
-      getSessionConflictSeverity(scheduled[0], scheduled, judges, entrants, settings)
-    ).toBe('red');
+    const analysis = analyzeConflicts(scheduled, judges, entrants, settings);
+    expect(analysis.severityBySessionId.get('s1')).toBe('red');
 
-    const conflicts = getConflictDetails(scheduled, judges, entrants, settings);
+    const conflicts = analysis.details;
     const roomConflicts = conflicts.filter(c => c.type === 'room');
     expect(roomConflicts).toHaveLength(1);
     expect(roomConflicts[0]).toMatchObject({
@@ -106,9 +85,7 @@ describe('room conflict casing', () => {
       session('s2', 'e2', 'j2', 0)
     ];
 
-    expect(
-      getSessionConflictSeverity(scheduled[0], scheduled, judges, entrants, settings)
-    ).toBeNull();
+    expect(analyzeConflicts(scheduled, judges, entrants, settings).severityBySessionId.get('s1')).toBeNull();
   });
 });
 

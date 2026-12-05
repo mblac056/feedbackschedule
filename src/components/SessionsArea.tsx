@@ -12,7 +12,7 @@ import { useSettings } from "../contexts/useSettings";
 import { useEntrant } from "../contexts/useEntrant";
 import { getSessionDurationMinutes } from "../config/timeConfig";
 import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
-import { getConflictDetails } from "../utils/scheduleHelpers";
+import { analyzeConflicts } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
 //import type { SessionSettings } from "../config/timeConfig";
 
@@ -63,7 +63,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
     }, []);
   const activeJudges = useMemo(() => judges.filter(j => j.active !== false), [judges]);
   const conflictDetails = useMemo(
-    () => getConflictDetails(scheduledSessions, activeJudges, entrants, settings),
+    () => analyzeConflicts(scheduledSessions, activeJudges, entrants, settings).details,
     [scheduledSessions, activeJudges, entrants, settings]
   );
   const populateBlockedReason = useMemo(
