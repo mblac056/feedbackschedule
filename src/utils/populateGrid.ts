@@ -1,6 +1,8 @@
 import { getSessionDurationSlots } from "../config/timeConfig";
 import type { SessionBlock, Judge, Entrant } from "../types";
 import type { SessionSettings } from "../config/timeConfig";
+import { DEFAULT_SETTINGS } from "./localStorage";
+import { analyzeConflicts, isSessionEndingAfterMidnight } from "./scheduleHelpers";
 
 /*
  * Auto-populates the grid in three stages:
@@ -13,6 +15,8 @@ import type { SessionSettings } from "../config/timeConfig";
  * 3. Assignment: real judges are given judge numbers (balancing first-choice
  *    popularity across pods), and real groups are matched to group slots by
  *    judge preference while avoiding listed groups where possible.
+ * 4. 1xLong preferences: a 1xLong moves to a better-preferred judge when it
+ *    still finishes by the end of the day and adds no conflicts.
  *
  * Judge numbers and group numbers are 1-based throughout.
  */
@@ -85,7 +89,7 @@ export const populateGrid = (
     allSessionBlocks
   );
   const assignedById = new Map(assignments.map(block => [block.id, block]));
-  const blocks = allSessionBlocks.map(block => {
+  const placedBlocks = allSessionBlocks.map(block => {
     const assigned = assignedById.get(block.id);
     if (assigned) return assigned;
     if (!block.isScheduled) return { ...block };
@@ -97,10 +101,114 @@ export const populateGrid = (
     };
   });
 
+  // Stage 4: better judges for 1xLong groups where it costs no time.
+  const blocks = honourOneXLongPreferences(
+    placedBlocks,
+    judges,
+    relevantEntrants,
+    sessionSettings ?? { ...DEFAULT_SETTINGS }
+  );
+
   return {
     blocks,
     judges: reorderJudgesByPods(judgeNumberToJudge, judges.length),
   };
+};
+
+type ConflictScore = { red: number; yellow: number; avoidedOverlaps: number; late: number };
+
+const isPlaced = (block: SessionBlock): boolean =>
+  Boolean(block.isScheduled && block.judgeId && block.startRowIndex !== undefined);
+
+/**
+ * Moves each 1xLong group, in list order, to the best-ranked of its 1st-3rd
+ * choice judges that beats its current judge, appending it to the end of that
+ * judge's day. A move is kept only if it still finishes by the current end of
+ * the day and no conflict count rises (red or yellow blocks, groups-to-avoid
+ * overlaps, sessions running past midnight). Any 1xLongs queued after it on
+ * its old judge move up to close the gap when that adds no conflicts either.
+ */
+const honourOneXLongPreferences = (
+  blocks: SessionBlock[],
+  judges: Judge[],
+  entrants: Entrant[],
+  settings: SessionSettings
+): SessionBlock[] => {
+  const lengthOf = (block: SessionBlock) => getSessionDurationSlots(block.type, settings);
+  const endOf = (block: SessionBlock) => block.startRowIndex! + lengthOf(block);
+  const activeJudgeIds = new Set(judges.map(judge => judge.id));
+
+  const scoreOf = (candidate: SessionBlock[]): ConflictScore => {
+    const placed = candidate.filter(isPlaced);
+    const analysis = analyzeConflicts(placed, judges, entrants, settings);
+    let red = 0;
+    let yellow = 0;
+    analysis.severityBySessionId.forEach(severity => {
+      if (severity === 'red') red++;
+      else if (severity === 'yellow') yellow++;
+    });
+    return {
+      red,
+      yellow,
+      avoidedOverlaps: analysis.avoidedGroupOverlaps.length,
+      late: placed.filter(block => isSessionEndingAfterMidnight(block, settings)).length,
+    };
+  };
+  const noWorse = (next: ConflictScore, baseline: ConflictScore) =>
+    next.red <= baseline.red &&
+    next.yellow <= baseline.yellow &&
+    next.avoidedOverlaps <= baseline.avoidedOverlaps &&
+    next.late <= baseline.late;
+
+  const withUpdates = (base: SessionBlock[], updates: SessionBlock[]) => {
+    const byId = new Map(updates.map(block => [block.id, block]));
+    return base.map(block => byId.get(block.id) ?? block);
+  };
+
+  let current = blocks;
+  let currentScore = scoreOf(current);
+  const dayEnd = Math.max(0, ...current.filter(isPlaced).map(endOf));
+  const judgeDayEnd = (judgeId: string, excludingId: string) =>
+    Math.max(0, ...current.filter(b => isPlaced(b) && b.judgeId === judgeId && b.id !== excludingId).map(endOf));
+
+  for (const entrant of entrants) {
+    const block = current.find(b => b.entrantId === entrant.id && b.type === '1xLong' && isPlaced(b));
+    if (!block) continue;
+
+    const preferences = [entrant.judgePreference1, entrant.judgePreference2, entrant.judgePreference3];
+    const currentRank = preferences.indexOf(block.judgeId!);
+    const ranksToTry = currentRank === -1 ? preferences.length : currentRank;
+
+    for (const judgeId of preferences.slice(0, ranksToTry)) {
+      if (!judgeId || !activeJudgeIds.has(judgeId)) continue;
+
+      const start = judgeDayEnd(judgeId, block.id);
+      if (start + lengthOf(block) > dayEnd) continue;
+      const moved: SessionBlock = { ...block, judgeId, startRowIndex: start };
+
+      // 1xLongs after it on the old judge can move up, if nothing else follows.
+      const laterOnOldJudge = current.filter(
+        b => isPlaced(b) && b.judgeId === block.judgeId && b.id !== block.id && b.startRowIndex! >= endOf(block)
+      );
+      const closedGap = laterOnOldJudge.length > 0 && laterOnOldJudge.every(b => b.type === '1xLong')
+        ? laterOnOldJudge.map(b => ({ ...b, startRowIndex: b.startRowIndex! - lengthOf(block) }))
+        : [];
+
+      const candidates = closedGap.length > 0
+        ? [withUpdates(current, [moved, ...closedGap]), withUpdates(current, [moved])]
+        : [withUpdates(current, [moved])];
+      const accepted = candidates
+        .map(candidate => ({ candidate, score: scoreOf(candidate) }))
+        .find(({ score }) => noWorse(score, currentScore));
+      if (accepted) {
+        current = accepted.candidate;
+        currentScore = accepted.score;
+        break;
+      }
+    }
+  }
+
+  return current;
 };
 
 /** Turns each judge's group numbers into scheduled session blocks. */

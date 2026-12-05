@@ -88,6 +88,79 @@ describe('populateGrid', () => {
   });
 });
 
+describe('populateGrid 1xLong preferences', () => {
+  // Three judges, 40-minute 1xLongs (8 rows). Judge numbers follow MUS / SNG /
+  // PER, so j1, j2 and j3 own the 1st, 2nd and 3rd 1xLong slots at row 0 and a
+  // fourth 1xLong queues on j1 at row 8.
+  const longGroup = (id: string, extra: Partial<Entrant> = {}): Entrant => ({
+    id,
+    name: `Group ${id}`,
+    groupsToAvoid: [],
+    preference: '1xLong',
+    judgePreference1: '',
+    judgePreference2: '',
+    judgePreference3: '',
+    includeInSchedule: true,
+    ...extra,
+  });
+  const placement = (result: ReturnType<typeof populateGrid>, entrantId: string) => {
+    const block = result.blocks.find(b => b.entrantId === entrantId)!;
+    return `${block.judgeId}@${block.startRowIndex}`;
+  };
+  const run = (groups: Entrant[]) =>
+    populateGrid(groups.map(g => oneXLongBlock(g.id)), judges, groups, settings);
+
+  it('moves a 1xLong to a free 1st-choice judge', () => {
+    const result = run([longGroup('a', { judgePreference1: 'j3' })]);
+    expect(placement(result, 'a')).toBe('j3@0');
+  });
+
+  it('leaves a group with its 1st choice where it is', () => {
+    const result = run([longGroup('a', { judgePreference1: 'j1' })]);
+    expect(placement(result, 'a')).toBe('j1@0');
+  });
+
+  it('does not move a 1xLong if that would lengthen the day', () => {
+    // b takes j2's slot; a also wants j2, but after b it would end at row 16.
+    const result = run([
+      longGroup('b', { judgePreference1: 'j2' }),
+      longGroup('a', { judgePreference1: 'j2' }),
+      longGroup('c'),
+    ]);
+    expect(placement(result, 'b')).toBe('j2@0');
+    expect(placement(result, 'a')).toBe('j1@0');
+  });
+
+  // b takes j2's slot; a starts on j1 with d queued behind it, then moves to
+  // j2 after b (rows 8-16), which the day (16 rows) allows.
+  const queued = (extra: { a?: Partial<Entrant>; d?: Partial<Entrant> } = {}) => [
+    longGroup('b', { judgePreference1: 'j2' }),
+    longGroup('a', { judgePreference1: 'j2', ...extra.a }),
+    longGroup('c'),
+    longGroup('d', extra.d),
+  ];
+
+  it('moves a 1xLong within the day and closes the gap it leaves', () => {
+    const result = run(queued());
+    expect(placement(result, 'a')).toBe('j2@8');
+    expect(placement(result, 'd')).toBe('j1@0');
+  });
+
+  it('keeps the gap when closing it would overlap a group to avoid', () => {
+    // Moving d up to rows 0-8 would put it alongside b, which d avoids.
+    const result = run(queued({ d: { groupsToAvoid: ['b'] } }));
+    expect(placement(result, 'a')).toBe('j2@8');
+    expect(placement(result, 'd')).toBe('j1@8');
+  });
+
+  it('does not move a 1xLong if every option adds a groups-to-avoid overlap', () => {
+    // a at rows 8-16 would overlap d (avoided) unless d moves up, which overlaps b.
+    const result = run(queued({ a: { groupsToAvoid: ['d'] }, d: { groupsToAvoid: ['b'] } }));
+    expect(placement(result, 'a')).toBe('j1@0');
+    expect(placement(result, 'd')).toBe('j1@8');
+  });
+});
+
 describe('getPopulateBlockedReason', () => {
   it('blocks 3x20 sessions with fewer than 3 active judges', () => {
     expect(getPopulateBlockedReason(threeX20Blocks('e1'), 2)).toMatch(/at least 3 active judges/);
