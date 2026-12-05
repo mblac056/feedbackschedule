@@ -33,7 +33,6 @@ export async function recordPublish(
 
 /** The public payload for what's saved in this browser right now. */
 export function buildCurrentPayload(): PublishedSchedulePayload {
-  window.dispatchEvent(new Event('evalmatrix:flush-persist'));
   return buildPublishedPayload({
     judges: getJudges(),
     entrants: getEntrants(),

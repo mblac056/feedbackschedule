@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import type { Judge } from '../types'
 import { useSessionManagement } from '../hooks/useSessionManagement'
-import { getJudges } from '../utils/localStorage'
 import Header from '../components/Header'
 import JudgesModal from '../components/JudgesModal'
 import EntrantsModal from '../components/EntrantsModal'
@@ -65,8 +65,8 @@ function CreatePage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleRedoGridChange, handleUndoGridChange]);
 
-  const handleJudgesModalClose = () => {
-    const updatedJudges = getJudges();
+  const handleJudgesSave = (updatedJudges: Judge[]) => {
+    // Sessions with a judge who is now inactive go back to unscheduled.
     const inactiveJudgeIds = new Set(updatedJudges.filter(j => j.active === false).map(j => j.id));
     const nextBlocks = allSessionBlocks.map((block) => (
       block.judgeId && inactiveJudgeIds.has(block.judgeId)
@@ -144,8 +144,9 @@ function CreatePage() {
 
       <JudgesModal
         isOpen={isJudgesModalOpen}
+        judges={judges}
         onClose={() => setIsJudgesModalOpen(false)}
-        onModalClose={handleJudgesModalClose}
+        onSave={handleJudgesSave}
       />
 
       <EntrantsModal

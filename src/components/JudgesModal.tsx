@@ -1,26 +1,29 @@
 import { useState, useEffect } from 'react';
 import type { Judge } from '../types';
-import { getJudges, saveJudges } from '../utils/localStorage';
 import { FaTrash } from 'react-icons/fa';
 
 interface JudgesModalProps {
   isOpen: boolean;
+  /** The editor's current judges; the modal edits a copy. */
+  judges: Judge[];
   onClose: () => void;
-  onModalClose?: () => void;
+  /** Called with the edited judges when the user saves. */
+  onSave: (judges: Judge[]) => void;
 }
 
-export default function JudgesModal({ isOpen, onClose, onModalClose }: JudgesModalProps) {
+export default function JudgesModal({ isOpen, judges: currentJudges, onClose, onSave }: JudgesModalProps) {
   const [judges, setJudges] = useState<Judge[]>([]);
   const [originalJudges, setOriginalJudges] = useState<Judge[]>([]);
   const [showConfirmClose, setShowConfirmClose] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      const storedJudges = getJudges();
-      setJudges(storedJudges);
-      setOriginalJudges(JSON.parse(JSON.stringify(storedJudges))); // Deep copy
+      setJudges(currentJudges);
+      setOriginalJudges(JSON.parse(JSON.stringify(currentJudges))); // Deep copy
       setShowConfirmClose(false);
     }
+    // Seed the copy when the modal opens, not on every parent change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const handleAddJudge = () => {
@@ -40,15 +43,10 @@ export default function JudgesModal({ isOpen, onClose, onModalClose }: JudgesMod
   };
 
   const handleClose = () => {
-    // Save all local changes to localStorage before closing
-    saveJudges(judges);
+    onSave(judges);
     // Update original to reflect saved state
     setOriginalJudges(JSON.parse(JSON.stringify(judges)));
     onClose();
-    // Notify parent component that modal has closed
-    if (onModalClose) {
-      onModalClose();
-    }
   };
 
   // Check if there are unsaved changes
@@ -59,9 +57,6 @@ export default function JudgesModal({ isOpen, onClose, onModalClose }: JudgesMod
   const handleCloseWithoutSave = () => {
     setShowConfirmClose(false);
     onClose();
-    if (onModalClose) {
-      onModalClose();
-    }
   };
 
   const handleCloseClick = () => {
@@ -69,9 +64,6 @@ export default function JudgesModal({ isOpen, onClose, onModalClose }: JudgesMod
       setShowConfirmClose(true);
     } else {
       onClose();
-      if (onModalClose) {
-        onModalClose();
-      }
     }
   };
 

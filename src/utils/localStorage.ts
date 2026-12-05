@@ -38,6 +38,24 @@ function notifyPersist(operation: string, ok: boolean, error?: unknown): void {
   );
 }
 
+type EntrantListener = (entrants: Entrant[]) => void;
+const entrantListeners = new Set<EntrantListener>();
+
+function notifyEntrantListeners(entrants: Entrant[]): void {
+  entrantListeners.forEach((listener) => listener(entrants));
+}
+
+/**
+ * Calls `listener` with the saved list each time entrants are saved in this
+ * tab. Returns a function that unsubscribes.
+ */
+export function subscribeToEntrants(listener: EntrantListener): () => void {
+  entrantListeners.add(listener);
+  return () => {
+    entrantListeners.delete(listener);
+  };
+}
+
 // Enhanced localStorage service with consistent error handling and logging
 export class LocalStorageService {
   private static logError(operation: string, error: unknown): void {
@@ -124,7 +142,7 @@ export class LocalStorageService {
   static saveEntrants(entrants: Entrant[]): boolean {
     const ok = this.write(STORAGE_KEYS.ENTRANTS, JSON.stringify(entrants), 'saveEntrants');
     if (ok) {
-      window.dispatchEvent(new CustomEvent('entrantsUpdated', { detail: entrants }));
+      notifyEntrantListeners(entrants);
     }
     return ok;
   }

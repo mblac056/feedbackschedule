@@ -121,32 +121,6 @@ export class SessionService {
   }
 
   /**
-   * Update a session block
-   */
-  static updateSessionBlock(
-    currentBlocks: SessionBlock[], 
-    updatedBlock: SessionBlock
-  ): SessionBlock[] {
-    const existingIndex = currentBlocks.findIndex(block => 
-      block.entrantId === updatedBlock.entrantId && 
-      block.type === updatedBlock.type && 
-      block.sessionIndex === updatedBlock.sessionIndex
-    );
-    
-    let updated;
-    if (existingIndex !== -1) {
-      // Update existing session block
-      updated = [...currentBlocks];
-      updated[existingIndex] = updatedBlock;
-    } else {
-      // Add new session block
-      updated = [...currentBlocks, updatedBlock];
-    }
-    
-    return updated;
-  }
-
-  /**
    * Remove a session block by ID
    */
   static removeSessionBlock(currentBlocks: SessionBlock[], sessionBlockId: string): SessionBlock[] {

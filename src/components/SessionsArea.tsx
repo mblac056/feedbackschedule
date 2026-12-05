@@ -2,8 +2,7 @@ import UnassignedSessions from "./UnassignedSessions";
 import GridSchedule from "./GridSchedule";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { Judge, SessionBlock } from "../types";
-//import { saveJudges, clearGrid, saveSettings } from "../utils/localStorage";
-import { saveJudges, clearGrid } from "../utils/localStorage";
+import { clearGrid } from "../utils/localStorage";
 import type { DraggedSessionData } from "../types";
 import { importWithReload } from "../utils/lazyWithReload";
 import { FaChevronDown } from "react-icons/fa";
@@ -106,7 +105,6 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
         const inactiveJudges = judges.filter(j => j.active === false);
         const merged = [...reorderedActiveJudges, ...inactiveJudges];
         setJudges(merged);
-        saveJudges(merged);
       };
     
         const handleGlobalDragStart = (e: React.DragEvent) => {
@@ -258,7 +256,6 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                     title={populateBlockedReason ?? undefined}
                     onClick={() => {
                     if (populateBlockedReason) return;
-                    window.dispatchEvent(new Event('evalmatrix:flush-persist'));
                     const result = populateGrid(allSessionBlocks, activeJudges, entrants, settings);
                     onSessionBlocksReplace(result.blocks, { resetHistory: true });
                     if (result.judges.length > 0) {

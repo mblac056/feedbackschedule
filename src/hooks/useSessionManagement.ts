@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Judge, Entrant, EntrantJudgeAssignments, SessionBlock } from '../types';
-import { getJudges, getEntrants } from '../utils/localStorage';
+import { getJudges, getEntrants, saveJudges } from '../utils/localStorage';
 import { SessionService } from '../services/SessionService';
 import { useEntrant } from '../contexts/useEntrant';
 import { useSettings } from '../contexts/useSettings';
@@ -21,9 +21,9 @@ interface UseSessionManagementReturn {
   entrantJudgeAssignments: EntrantJudgeAssignments;
   /** All schedule conflicts, computed once per change (active judges only). */
   conflictAnalysis: ConflictAnalysis;
+  /** Updates and saves the judges. */
   setJudges: (judges: Judge[]) => void;
   generateAllSessionBlocks: (entrants: Entrant[]) => void;
-  handleSessionBlockUpdate: (updatedSessionBlock: SessionBlock) => void;
   handleSessionBlocksReplace: (blocks: SessionBlock[], options?: SessionBlocksReplaceOptions) => void;
   handleClearGrid: () => void;
   handleUndoGridChange: () => void;
@@ -35,10 +35,8 @@ interface UseSessionManagementReturn {
 export const useSessionManagement = (): UseSessionManagementReturn => {
   const { entrants } = useEntrant();
   const { settings } = useSettings();
-  const [judges, setJudges] = useState<Judge[]>([]);
+  const [judges, setJudgesState] = useState<Judge[]>([]);
   const [allSessionBlocks, setAllSessionBlocks] = useState<SessionBlock[]>([]);
-  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestBlocksRef = useRef<SessionBlock[] | null>(null);
   const historyRef = useRef(createGridHistory());
   const blocksRef = useRef<SessionBlock[]>([]);
   blocksRef.current = allSessionBlocks;
@@ -67,40 +65,12 @@ export const useSessionManagement = (): UseSessionManagementReturn => {
     [scheduledSessions, entrants]
   );
 
-  const flushPersist = useCallback(() => {
-    if (persistTimerRef.current != null) {
-      clearTimeout(persistTimerRef.current);
-      persistTimerRef.current = null;
-    }
-    if (latestBlocksRef.current) {
-      SessionService.saveSessionBlocks(latestBlocksRef.current);
-      latestBlocksRef.current = null;
-    }
+  // Every change is saved synchronously, so storage is always current for
+  // readers such as publishing and the Preview pages.
+  const setJudges = useCallback((nextJudges: Judge[]) => {
+    setJudgesState(nextJudges);
+    saveJudges(nextJudges);
   }, []);
-
-  const schedulePersist = useCallback((blocks: SessionBlock[]) => {
-    latestBlocksRef.current = blocks;
-    if (persistTimerRef.current != null) return;
-    persistTimerRef.current = setTimeout(() => {
-      persistTimerRef.current = null;
-      if (latestBlocksRef.current) {
-        SessionService.saveSessionBlocks(latestBlocksRef.current);
-        latestBlocksRef.current = null;
-      }
-    }, 0);
-  }, []);
-
-  useEffect(() => () => flushPersist(), [flushPersist]);
-
-  useEffect(() => {
-    const onFlush = () => flushPersist();
-    window.addEventListener('evalmatrix:flush-persist', onFlush);
-    window.addEventListener('beforeunload', onFlush);
-    return () => {
-      window.removeEventListener('evalmatrix:flush-persist', onFlush);
-      window.removeEventListener('beforeunload', onFlush);
-    };
-  }, [flushPersist]);
 
   const generateAllSessionBlocks = useCallback((entrants: Entrant[]) => {
     const sessionBlocks = SessionService.generateSessionBlocks(entrants);
@@ -111,20 +81,9 @@ export const useSessionManagement = (): UseSessionManagementReturn => {
   }, [syncHistoryFlags]);
 
   const applyBlocks = useCallback((blocks: SessionBlock[]) => {
-    flushPersist();
     setAllSessionBlocks(blocks);
     SessionService.saveSessionBlocks(blocks);
-  }, [flushPersist]);
-
-  const handleSessionBlockUpdate = useCallback((updatedSessionBlock: SessionBlock) => {
-    historyRef.current = pushGridHistory(historyRef.current, blocksRef.current);
-    syncHistoryFlags();
-    setAllSessionBlocks(prev => {
-      const updated = SessionService.updateSessionBlock(prev, updatedSessionBlock);
-      schedulePersist(updated);
-      return updated;
-    });
-  }, [schedulePersist, syncHistoryFlags]);
+  }, []);
 
   const handleSessionBlocksReplace = useCallback((blocks: SessionBlock[], options?: SessionBlocksReplaceOptions) => {
     if (options?.resetHistory) {
@@ -163,7 +122,7 @@ export const useSessionManagement = (): UseSessionManagementReturn => {
     const storedEntrants = getEntrants();
     const storedSessionBlocks = SessionService.getSessionBlocks();
     
-    setJudges(storedJudges);
+    setJudgesState(storedJudges);
     
     const validSessionBlocks = SessionService.cleanSessionBlocks(storedSessionBlocks, storedEntrants);
     
@@ -186,7 +145,6 @@ export const useSessionManagement = (): UseSessionManagementReturn => {
     conflictAnalysis,
     setJudges,
     generateAllSessionBlocks,
-    handleSessionBlockUpdate,
     handleSessionBlocksReplace,
     handleClearGrid,
     handleUndoGridChange,
