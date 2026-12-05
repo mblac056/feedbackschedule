@@ -305,9 +305,13 @@ const rotatePodThroughJudges = (pod: PodSlot[], threeX10Height: number, threeX20
     ? (nonByeKinds[0] === '3x10' ? threeX10Height : threeX20Height)
     : Math.max(threeX10Height, threeX20Height);
 
+  // A bye slot holds no group, so its rows are plain byes (0). That lets a
+  // trailing bye be trimmed like any other.
+  const isByeSlot = (groupNumber: number) => pod[groupNumber - 1] === 'bye';
   for (const round of POD_ROTATIONS[pod.length] ?? []) {
     round.forEach((groupNumber, judgeIndex) => {
-      for (let slot = 0; slot < podHeight; slot++) judgeAssignments[judgeIndex].push(groupNumber);
+      const row = isByeSlot(groupNumber) ? 0 : groupNumber;
+      for (let slot = 0; slot < podHeight; slot++) judgeAssignments[judgeIndex].push(row);
     });
   }
 
@@ -357,7 +361,7 @@ const generateScheduleMatrix = (
   let lastGroupNumber = 0;
   for (const pod of pods) {
     const podSchedules = rotatePodThroughJudges(pod, heights.threeX10, heights.threeX20);
-    lastGroupNumber = renumberGroups(podSchedules, lastGroupNumber);
+    lastGroupNumber = renumberGroups(podSchedules, lastGroupNumber, pod.length);
 
     // Without a full pod of judges these groups cannot be placed. Keep the group
     // numbering advancing (so 1xLong numbers still line up with getGroupTypes)
@@ -402,17 +406,16 @@ const assign1xLongGroups = (judgeSchedules: JudgeSchedule[], oneXLongCount: numb
 
 /**
  * Offsets a pod's group numbers past those already used, in place.
- * Returns the last group number now in use.
+ * Every pod slot, a bye included, uses up a number, so group numbers stay
+ * in step with getGroupTypes. Returns the last group number now in use.
  */
-const renumberGroups = (podSchedules: JudgeSchedule[], lastGroupNumber: number): number => {
-  let maxGroupNumber = 0;
+const renumberGroups = (podSchedules: JudgeSchedule[], lastGroupNumber: number, podSlotCount: number): number => {
   for (const schedule of podSchedules) {
     schedule.forEach((groupNumber, row) => {
-      maxGroupNumber = Math.max(maxGroupNumber, groupNumber);
       if (groupNumber !== 0) schedule[row] = groupNumber + lastGroupNumber;
     });
   }
-  return lastGroupNumber + maxGroupNumber;
+  return lastGroupNumber + podSlotCount;
 };
 
 // ---------------------------------------------------------------------------

@@ -66,6 +66,21 @@ describe('populateGrid', () => {
     expect(result.blocks.filter(b => b.type === '3x20').every(b => !b.isScheduled)).toBe(true);
   });
 
+  it('trims a two-group pod\'s trailing bye so a 1xLong can start right after', () => {
+    // Two 3x20 groups share a three-slot pod with a bye. With 20-minute rounds
+    // (4 rows) the first pod judge's last round is the bye, so their real
+    // sessions end at row 8 and the 1xLong (8 rows) can start there.
+    const blocks = [...threeX20Blocks('e1'), ...threeX20Blocks('e2'), oneXLongBlock('e3')];
+    const result = populateGrid(blocks, judges, [entrant('e1'), entrant('e2'), entrant('e3')], settings);
+
+    const long = result.blocks.find(b => b.type === '1xLong')!;
+    expect(long.isScheduled).toBe(true);
+    expect(long.startRowIndex).toBe(8);
+    const sameJudge = result.blocks.filter(b => b.judgeId === long.judgeId && b.type === '3x20');
+    expect(Math.max(...sameJudge.map(b => b.startRowIndex! + 4))).toBe(8);
+    expect(result.blocks.every(b => b.isScheduled)).toBe(true);
+  });
+
   it('does not throw with no judges', () => {
     const blocks = [...threeX20Blocks('e1'), oneXLongBlock('e2')];
     const result = populateGrid(blocks, [], [entrant('e1'), entrant('e2')], settings);
