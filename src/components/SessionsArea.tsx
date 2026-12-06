@@ -37,6 +37,10 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
     const draggedSessionDataRef = useRef<DraggedSessionData | null>(null);
     const [totalDuration, setTotalDuration] = useState<number>(0);
     const [showPrintDropdown, setShowPrintDropdown] = useState<boolean>(false);
+    const [printing, setPrinting] = useState(false);
+    const [printError, setPrintError] = useState('');
+    // Guards against a second click landing before the disabled state renders.
+    const printingRef = useRef(false);
 
     const beginSessionDrag = useCallback((sessionData: DraggedSessionData) => {
       // Keep ref sync for drop-target logic; defer React state so dragstart
@@ -143,16 +147,25 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
     // The PDF libraries are large: load them on first print, not with the editor.
     const loadGeneratePDF = async () => (await importWithReload(() => import("../utils/printFiles"))).generatePDF;
 
-    const handlePrintMatrix = async () => {
-        const generatePDF = await loadGeneratePDF();
-        await generatePDF(scheduledSessions, activeJudges, ['matrix'], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
-    };
-
-    const handleGenerateReport = async (reportId: string) => {
+    /** Builds and downloads one report; one at a time, with any failure shown. */
+    const printReport = async (reportId: string) => {
+        if (printingRef.current) return;
+        printingRef.current = true;
         setShowPrintDropdown(false);
-        const generatePDF = await loadGeneratePDF();
-        await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
+        setPrintError('');
+        setPrinting(true);
+        try {
+            const generatePDF = await loadGeneratePDF();
+            await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
+        } catch (error) {
+            console.error('Print failed:', error);
+            setPrintError("Couldn't create the PDF. Check your connection and try again.");
+        } finally {
+            printingRef.current = false;
+            setPrinting(false);
+        }
     };
+    const printDisabled = hasRedConflicts || printing;
 
     // Close dropdown when clicking outside
     useEffect(() => {
@@ -240,29 +253,32 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                   <div className="flex">
                     <button 
                       className={`px-4 py-2 rounded-l-md transition-colors ${
-                        hasRedConflicts
-                          ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        printDisabled
+                          ? `bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 opacity-70 ${printing ? 'cursor-wait' : 'cursor-not-allowed'}`
                           : 'bg-gray-600 hover:bg-gray-800 text-white'
                       }`} 
                       onClick={() => {
-                        if (hasRedConflicts) return;
-                        void handlePrintMatrix();
+                        if (printDisabled) return;
+                        void printReport('matrix');
                       }}
-                      disabled={hasRedConflicts}
+                      disabled={printDisabled}
+                      aria-busy={printing}
                     >
-                      Print
+                      {printing ? 'Preparing…' : 'Print'}
                     </button>
                     <button 
                       className={`px-2 py-2 rounded-r-md transition-colors border-l ${
-                        hasRedConflicts
-                          ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-600 cursor-not-allowed opacity-70'
+                        printDisabled
+                          ? `bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-600 opacity-70 ${printing ? 'cursor-wait' : 'cursor-not-allowed'}`
                           : 'bg-gray-600 hover:bg-gray-800 text-white border-gray-300 dark:border-gray-500'
                       }`}
                       onClick={() => {
-                        if (hasRedConflicts) return;
+                        if (printDisabled) return;
+                        setPrintError('');
                         setShowPrintDropdown(!showPrintDropdown);
                       }}
-                      disabled={hasRedConflicts}
+                      disabled={printDisabled}
+                      aria-label="More reports"
                     >
                       <FaChevronDown className={`transition-transform ${showPrintDropdown ? 'rotate-180' : ''}`} />
                     </button>
@@ -274,7 +290,7 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                         {reportOptions.map(option => (
                           <button
                             key={option.id}
-                            onClick={() => handleGenerateReport(option.id)}
+                            onClick={() => void printReport(option.id)}
                             className="w-full text-left px-3 my-1 py-0 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors whitespace-nowrap"
                           >
                             {option.label}
@@ -282,6 +298,16 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                         ))}
                       </div>
                     </div>
+                  )}
+                  {printError && !showPrintDropdown && (
+                    // Inline position: index.css pins every `.absolute` in this container (the menu).
+                    <p
+                      className="z-40 mt-1 whitespace-nowrap text-sm text-red-600 dark:text-red-400"
+                      style={{ position: 'absolute', top: '100%', left: 0 }}
+                      role="alert"
+                    >
+                      {printError}
+                    </p>
                   )}
                 </div>
                 {/* Shown with 0 sessions too: publishing then posts a "coming soon" page. */}

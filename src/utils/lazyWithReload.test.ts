@@ -1,17 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { importWithReload, isChunkLoadError } from './lazyWithReload';
+import { importWithReload, isChunkLoadError, RELOAD_RETRY_WINDOW_MS } from './lazyWithReload';
 
 const chunkError = () => new TypeError('Failed to fetch dynamically imported module: https://x/assets/CreatePage-abc.js');
+const FLAG = 'evalmatrix_chunk_reload';
+const NOW = 1_000_000_000;
 
 function memoryStorage() {
   const map = new Map<string, string>();
   return {
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => void map.set(key, value),
-    removeItem: (key: string) => void map.delete(key),
     map,
   };
 }
+
+/** Resolves to 'waiting' if the promise is still pending shortly after. */
+const stillPending = (promise: Promise<unknown>) =>
+  Promise.race([promise.then(() => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 10))]);
 
 describe('isChunkLoadError', () => {
   it('recognises browser chunk-load messages', () => {
@@ -27,33 +32,57 @@ describe('isChunkLoadError', () => {
 });
 
 describe('importWithReload', () => {
-  it('returns the module and clears the reload flag', async () => {
-    const storage = memoryStorage();
-    storage.setItem('evalmatrix_chunk_reload', '1');
+  it('returns the module without reloading', async () => {
     const reload = vi.fn();
-    await expect(importWithReload(async () => 'module', { storage, reload })).resolves.toBe('module');
-    expect(storage.map.size).toBe(0);
+    await expect(importWithReload(async () => 'module', { storage: memoryStorage(), reload })).resolves.toBe('module');
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('reloads once on a chunk error and keeps waiting', async () => {
+  it('keeps the reload time when a chunk loads fine, so another chunk cannot loop', async () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, String(NOW));
+    await importWithReload(async () => 'module', { storage, reload: vi.fn(), now: () => NOW + 1000 });
+    expect(storage.getItem(FLAG)).toBe(String(NOW));
+  });
+
+  it('reloads on a chunk error, records when, and keeps waiting', async () => {
     const storage = memoryStorage();
     const reload = vi.fn();
-    const pending = importWithReload(() => Promise.reject(chunkError()), { storage, reload });
-    const settled = await Promise.race([pending.then(() => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 10))]);
-    expect(settled).toBe('waiting');
+    const pending = importWithReload(() => Promise.reject(chunkError()), { storage, reload, now: () => NOW });
+    expect(await stillPending(pending)).toBe('waiting');
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(storage.getItem('evalmatrix_chunk_reload')).toBe('1');
+    expect(storage.getItem(FLAG)).toBe(String(NOW));
   });
 
-  it('gives up after one reload so the ErrorBoundary can show', async () => {
+  it('reports a chunk error soon after a reload instead of reloading again', async () => {
     const storage = memoryStorage();
-    storage.setItem('evalmatrix_chunk_reload', '1');
+    storage.setItem(FLAG, String(NOW));
     const reload = vi.fn();
-    await expect(importWithReload(() => Promise.reject(chunkError()), { storage, reload })).rejects.toThrow(
-      'Failed to fetch dynamically imported module'
-    );
+    await expect(
+      importWithReload(() => Promise.reject(chunkError()), { storage, reload, now: () => NOW + RELOAD_RETRY_WINDOW_MS - 1 })
+    ).rejects.toThrow('Failed to fetch dynamically imported module');
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('reloads again once the last reload is old (e.g. a later deploy)', async () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, String(NOW));
+    const reload = vi.fn();
+    const later = NOW + RELOAD_RETRY_WINDOW_MS;
+    const pending = importWithReload(() => Promise.reject(chunkError()), { storage, reload, now: () => later });
+    expect(await stillPending(pending)).toBe('waiting');
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(storage.getItem(FLAG)).toBe(String(later));
+  });
+
+  it('treats the old "1" flag value as an old reload', async () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, '1');
+    const reload = vi.fn();
+    void importWithReload(() => Promise.reject(chunkError()), { storage, reload, now: () => NOW });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('does not reload for ordinary errors', async () => {
@@ -70,9 +99,6 @@ describe('importWithReload', () => {
         throw new Error('denied');
       },
       setItem: () => {
-        throw new Error('denied');
-      },
-      removeItem: () => {
         throw new Error('denied');
       },
     };

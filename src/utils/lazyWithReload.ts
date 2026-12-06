@@ -2,10 +2,17 @@ import { lazy, type ComponentType } from 'react';
 
 /**
  * After a deploy, a tab still running the old build asks for chunk files
- * that no longer exist. Reload once to pick up the new build; if the chunk
- * still fails, let the error reach the ErrorBoundary.
+ * that no longer exist. Reload to pick up the new build; if a chunk still
+ * fails soon after that reload, let the error through (to the ErrorBoundary,
+ * or to the caller) instead of reloading again.
+ *
+ * The flag holds the time of the last reload. It is not cleared when some
+ * other chunk loads fine, since that would let a chunk that keeps failing
+ * reload the page on every attempt.
  */
 const RELOAD_FLAG_KEY = 'evalmatrix_chunk_reload';
+/** A chunk failure this soon after a guard reload is reported, not retried. */
+export const RELOAD_RETRY_WINDOW_MS = 60_000;
 
 const CHUNK_ERROR_PATTERN =
   /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
@@ -15,8 +22,9 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 type ReloadDeps = {
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  storage: Pick<Storage, 'getItem' | 'setItem'>;
   reload: () => void;
+  now?: () => number;
 };
 
 const browserDeps = (): ReloadDeps => ({
@@ -26,15 +34,15 @@ const browserDeps = (): ReloadDeps => ({
 
 export async function importWithReload<T>(load: () => Promise<T>, deps: ReloadDeps = browserDeps()): Promise<T> {
   try {
-    const module = await load();
-    safely(() => deps.storage.removeItem(RELOAD_FLAG_KEY));
-    return module;
+    return await load();
   } catch (error) {
-    const alreadyReloaded = safely(() => deps.storage.getItem(RELOAD_FLAG_KEY)) !== null;
-    if (!isChunkLoadError(error) || alreadyReloaded) throw error;
+    if (!isChunkLoadError(error)) throw error;
+    const now = (deps.now ?? Date.now)();
+    const lastReload = Number(safely(() => deps.storage.getItem(RELOAD_FLAG_KEY)) ?? NaN);
+    if (now - lastReload < RELOAD_RETRY_WINDOW_MS) throw error;
     // Without a saved flag we could not stop a reload loop, so don't start one.
     const flagSaved = safely(() => {
-      deps.storage.setItem(RELOAD_FLAG_KEY, '1');
+      deps.storage.setItem(RELOAD_FLAG_KEY, String(now));
       return true;
     });
     if (!flagSaved) throw error;
