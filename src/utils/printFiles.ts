@@ -1,9 +1,9 @@
 import type { Judge, SessionBlock } from '../types';
 import { getEntrants, getSettings, getPreferenceNotes } from './localStorage';
 import { countPreferencePills } from './preferencePills';
-import { getSessionDurationMinutes, TIME_CONFIG, type SessionSettings } from '../config/timeConfig';
+import { getSessionDurationMinutes } from '../config/timeConfig';
 import { buildFlowDocument } from './flowDocument';
-import { addMinutesToTime, findByes, rowIndexToTime } from './scheduleTime';
+import { addMinutesToTime, calculateTotalByeLength, findByes, rowIndexToTime } from './scheduleTime';
 import jsPDF from 'jspdf';
 import { generateMatrixPage } from './printTemplate-matrix';
 import { generateJudgeSchedulePages, type JudgeSchedule } from './printTemplate-judgeSchedules';
@@ -19,94 +19,6 @@ import {
 
 // Types are now imported from template files
 
-/**
- * Calculate total bye length (in minutes) for a group between their first session start and last session end.
- * This represents the total time the group spends in breaks/byes.
- * 
- * @param entrantSessions - Scheduled sessions for the entrant
- * @param settings - Session settings containing startTime and session durations
- * @returns Total bye length in minutes, or 0 if no sessions or only one session
- */
-export function calculateTotalByeLength(
-  entrantSessions: SessionBlock[],
-  settings: SessionSettings
-): number {
-  // Filter to only scheduled sessions with valid row indices
-  const scheduledSessions = entrantSessions.filter(
-    s => s.isScheduled && s.startRowIndex !== undefined
-  );
-  
-  if (scheduledSessions.length === 0 || scheduledSessions.length === 1) {
-    return 0; // No byes if no sessions or only one session
-  }
-  
-  // Helper function to convert row index to time string
-  const rowIndexToTime = (rowIndex: number): string => {
-    const startTime = settings.startTime;
-    const [startHour, startMinute] = startTime.split(':').map(Number);
-    const totalMinutes = startMinute + (rowIndex * TIME_CONFIG.MINUTES_PER_SLOT);
-    const hour = (startHour + Math.floor(totalMinutes / 60));
-    const minute = totalMinutes % 60;
-    return `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-  };
-  
-  // Helper function to get session duration in minutes
-  const getSessionDuration = (sessionType: string): number => {
-    return getSessionDurationMinutes(sessionType as '1xLong' | '3x20' | '3x10', settings);
-  };
-  
-  // Helper function to add minutes to time string
-  const addMinutesToTime = (timeStr: string, minutes: number): string => {
-    const [hours, mins] = timeStr.split(':').map(Number);
-    const totalMinutes = hours * 60 + mins + minutes;
-    const newHours = Math.floor(totalMinutes / 60);
-    const newMins = totalMinutes % 60;
-    return `${newHours.toString().padStart(2, '0')}:${newMins.toString().padStart(2, '0')}`;
-  };
-  
-  // Find first session start time and last session end time
-  let firstStartTime: string | null = null;
-  let lastEndTime: string | null = null;
-  let totalSessionTime = 0;
-  
-  scheduledSessions.forEach(session => {
-    const startTime = rowIndexToTime(session.startRowIndex!);
-    const duration = getSessionDuration(session.type);
-    const endTime = addMinutesToTime(startTime, duration);
-    
-    if (firstStartTime === null || startTime < firstStartTime) {
-      firstStartTime = startTime;
-    }
-    
-    if (lastEndTime === null || endTime > lastEndTime) {
-      lastEndTime = endTime;
-    }
-    
-    totalSessionTime += duration;
-  });
-  
-  if (!firstStartTime || !lastEndTime) {
-    return 0;
-  }
-  
-  // Calculate total span between first start and last end
-  // TypeScript assertion: we've already checked these are non-null
-  const startTime = firstStartTime as string;
-  const endTime = lastEndTime as string;
-  const [firstStartHours, firstStartMins] = startTime.split(':').map(Number);
-  const [lastEndHours, lastEndMins] = endTime.split(':').map(Number);
-  const firstStartMinutes = firstStartHours * 60 + firstStartMins;
-  const lastEndMinutes = lastEndHours * 60 + lastEndMins;
-  
-  let totalSpanMinutes = lastEndMinutes - firstStartMinutes;
-  // Handle midnight wraparound
-  if (totalSpanMinutes < 0) {
-    totalSpanMinutes += 24 * 60;
-  }
-  
-  // Total bye = total span - total session time
-  return totalSpanMinutes - totalSessionTime;
-}
 
 export function generatePrintData(scheduledSessions: SessionBlock[], judges: Judge[]) {
   const entrants = getEntrants();

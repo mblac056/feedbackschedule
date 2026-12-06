@@ -2,51 +2,45 @@ import UnassignedSessions from "./UnassignedSessions";
 import GridSchedule from "./GridSchedule";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { Judge, SessionBlock } from "../types";
-//import { saveJudges, clearGrid, saveSettings } from "../utils/localStorage";
-import { saveJudges, clearGrid } from "../utils/localStorage";
+import { clearGrid } from "../utils/localStorage";
 import type { DraggedSessionData } from "../types";
-import { generatePDF } from "../utils/printFiles";
+import { importWithReload } from "../utils/lazyWithReload";
 import { FaChevronDown } from "react-icons/fa";
 import { LuRedo2, LuUndo2 } from "react-icons/lu";
 import { useSettings } from "../contexts/useSettings";
 import { useEntrant } from "../contexts/useEntrant";
-import { getSessionDurationMinutes } from "../config/timeConfig";
-import { populateGrid } from "../utils/populateGrid";
-import { getConflictDetails } from "../utils/scheduleHelpers";
+import { getSessionDurationMinutes, TIME_CONFIG } from "../config/timeConfig";
+import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
+import { OVERTIME_THRESHOLD_MINUTES, type ConflictAnalysis } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
-//import type { SessionSettings } from "../config/timeConfig";
 
 
 type SessionsAreaProps = {
     judges: Judge[];
     setJudges: (judges: Judge[]) => void;
-    onScheduledSessionsChange?: (sessions: SessionBlock[]) => void;
     allSessionBlocks: SessionBlock[];
     scheduledSessions: SessionBlock[];
     onSessionBlocksReplace: (blocks: SessionBlock[], options?: { resetHistory?: boolean }) => void;
     entrantJudgeAssignments?: { [entrantId: string]: string[] };
-    scheduleConflicts?: Array<{
-        entrantId: string;
-        entrantName: string;
-        conflictingGroup: string;
-        conflictingEntrantId: string;
-        conflictingEntrantName: string;
-        timeSlot: string;
-    }>;
+    /** Computed once by useSessionManagement; shared with GridSchedule. */
+    conflictAnalysis: ConflictAnalysis;
     onUndo?: () => void;
     onRedo?: () => void;
     canUndo?: boolean;
     canRedo?: boolean;
 }
 
-export default function SessionsArea({judges, setJudges, onScheduledSessionsChange, scheduledSessions, allSessionBlocks, onSessionBlocksReplace, entrantJudgeAssignments, scheduleConflicts, onUndo, onRedo, canUndo = false, canRedo = false }: SessionsAreaProps) {
-    //const { settings, setSettings } = useSettings();
+export default function SessionsArea({judges, setJudges, scheduledSessions, allSessionBlocks, onSessionBlocksReplace, entrantJudgeAssignments, conflictAnalysis, onUndo, onRedo, canUndo = false, canRedo = false }: SessionsAreaProps) {
     const { settings } = useSettings();
     const { entrants } = useEntrant();
     const [draggedSessionData, setDraggedSessionData] = useState<DraggedSessionData | null>(null);
     const draggedSessionDataRef = useRef<DraggedSessionData | null>(null);
     const [totalDuration, setTotalDuration] = useState<number>(0);
     const [showPrintDropdown, setShowPrintDropdown] = useState<boolean>(false);
+    const [printing, setPrinting] = useState(false);
+    const [printError, setPrintError] = useState('');
+    // Guards against a second click landing before the disabled state renders.
+    const printingRef = useRef(false);
 
     const beginSessionDrag = useCallback((sessionData: DraggedSessionData) => {
       // Keep ref sync for drop-target logic; defer React state so dragstart
@@ -62,13 +56,13 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
       setDraggedSessionData(null);
     }, []);
   const activeJudges = useMemo(() => judges.filter(j => j.active !== false), [judges]);
-  const conflictDetails = useMemo(
-    () => getConflictDetails(scheduledSessions, activeJudges, entrants, settings),
-    [scheduledSessions, activeJudges, entrants, settings]
+  const populateBlockedReason = useMemo(
+    () => getPopulateBlockedReason(allSessionBlocks, activeJudges.length),
+    [allSessionBlocks, activeJudges.length]
   );
   const hasRedConflicts = useMemo(
-    () => conflictDetails.some(conflict => conflict.severity === 'red'),
-    [conflictDetails]
+    () => conflictAnalysis.details.some(conflict => conflict.severity === 'red'),
+    [conflictAnalysis]
   );
 
     useEffect(() => {
@@ -89,8 +83,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
         scheduledSessions.forEach(session => {
             const startRow = session.startRowIndex!;
             const sessionDuration = getSessionDurationMinutesFromSettings(session.type);
-            // Convert duration from minutes to row slots (assuming 5-minute slots)
-            const sessionDurationRows = Math.ceil(sessionDuration / 5);
+            const sessionDurationRows = Math.ceil(sessionDuration / TIME_CONFIG.MINUTES_PER_SLOT);
             const endRow = startRow + sessionDurationRows - 1;
 
             earliestStartRow = Math.min(earliestStartRow, startRow);
@@ -99,16 +92,9 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
 
         // Convert row span back to minutes for display
         const totalSpanRows = latestEndRow - earliestStartRow + 1;
-        const totalSpanMinutes = totalSpanRows * 5; // Convert back to minutes
+        const totalSpanMinutes = totalSpanRows * TIME_CONFIG.MINUTES_PER_SLOT;
         setTotalDuration(totalSpanMinutes);
     }, [scheduledSessions, settings]);
-
-    // Notify parent when sessions change
-    useEffect(() => {
-        if (onScheduledSessionsChange) {
-            onScheduledSessionsChange(scheduledSessions);
-        }
-    }, [scheduledSessions, onScheduledSessionsChange]);
 
   useEffect(() => {
     if (hasRedConflicts) {
@@ -120,7 +106,6 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
         const inactiveJudges = judges.filter(j => j.active === false);
         const merged = [...reorderedActiveJudges, ...inactiveJudges];
         setJudges(merged);
-        saveJudges(merged);
       };
     
         const handleGlobalDragStart = (e: React.DragEvent) => {
@@ -159,40 +144,28 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
           : []),
     ];
 
-    const handlePrintMatrix = async () => {
-        await generatePDF(scheduledSessions, activeJudges, ['matrix'], entrantJudgeAssignments, allSessionBlocks, scheduleConflicts);
-    };
+    // The PDF libraries are large: load them on first print, not with the editor.
+    const loadGeneratePDF = async () => (await importWithReload(() => import("../utils/printFiles"))).generatePDF;
 
-    const handleGenerateReport = async (reportId: string) => {
+    /** Builds and downloads one report; one at a time, with any failure shown. */
+    const printReport = async (reportId: string) => {
+        if (printingRef.current) return;
+        printingRef.current = true;
         setShowPrintDropdown(false);
-        await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, scheduleConflicts);
+        setPrintError('');
+        setPrinting(true);
+        try {
+            const generatePDF = await loadGeneratePDF();
+            await generatePDF(scheduledSessions, activeJudges, [reportId], entrantJudgeAssignments, allSessionBlocks, conflictAnalysis.avoidedGroupOverlaps);
+        } catch (error) {
+            console.error('Print failed:', error);
+            setPrintError("Couldn't create the PDF. Check your connection and try again.");
+        } finally {
+            printingRef.current = false;
+            setPrinting(false);
+        }
     };
-
-    /*const handlePopulateGrid = (allSessionBlocks: SessionBlock[], judges: Judge[], onSessionBlockUpdate: (sessionBlock: SessionBlock) => void, sessionSettings?: SessionSettings) => {
-      // Determine if the majority of groups are Chorus or Quartet
-      const groupTypeQuartet3x20and3x10 = allSessionBlocks.filter(block => block.groupType === 'Quartet' && block.type !== '1xLong').length/3;
-      const groupTypeQuartet1xLong = allSessionBlocks.filter(block => block.groupType === 'Quartet' && block.type === '1xLong').length;
-      const groupTypeQuartet = groupTypeQuartet3x20and3x10 + groupTypeQuartet1xLong;
-      const groupTypeChorus3x20and3x10 = allSessionBlocks.filter(block => block.groupType === 'Chorus' && block.type !== '1xLong').length/3;
-      const groupTypeChorus1xLong = allSessionBlocks.filter(block => block.groupType === 'Chorus' && block.type === '1xLong').length;
-      const groupTypeChorus = groupTypeChorus3x20and3x10 + groupTypeChorus1xLong;
-      // If majority of groups are Chorus, set format to Judges moving to Groups
-      if(groupTypeChorus > groupTypeQuartet) {
-          const movingType: 'judges' | 'groups' = 'judges';
-          const newSettings = { ...settings, moving: movingType };
-          setSettings(newSettings);
-          saveSettings(newSettings);
-      } else {
-          const movingType: 'judges' | 'groups' = 'groups';
-          const newSettings = { ...settings, moving: movingType };
-          setSettings(newSettings);
-          saveSettings(newSettings);
-      }
-
-      populateGrid(allSessionBlocks, judges, onSessionBlockUpdate, sessionSettings);
-    }*/
-
-
+    const printDisabled = hasRedConflicts || printing;
 
     // Close dropdown when clicking outside
     useEffect(() => {
@@ -256,14 +229,22 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
                     Clear Grid
                   </button>
                 </>) : (
-                  <button className="bg-[var(--primary-color)] text-white px-4 py-2 rounded-md hover:bg-[var(--primary-color-dark)] focus:ring-2 focus:ring-[var(--primary-color)] focus:ring-offset-2 transition-colors" onClick={() => {
-                    window.dispatchEvent(new Event('evalmatrix:flush-persist'));
+                  <button
+                    type="button"
+                    className={`px-4 py-2 rounded-md transition-colors ${
+                      populateBlockedReason
+                        ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        : 'bg-[var(--primary-color)] text-white hover:bg-[var(--primary-color-dark)] focus:ring-2 focus:ring-[var(--primary-color)] focus:ring-offset-2'
+                    }`}
+                    disabled={populateBlockedReason !== null}
+                    title={populateBlockedReason ?? undefined}
+                    onClick={() => {
+                    if (populateBlockedReason) return;
                     const result = populateGrid(allSessionBlocks, activeJudges, entrants, settings);
                     onSessionBlocksReplace(result.blocks, { resetHistory: true });
                     if (result.judges.length > 0) {
                       handleJudgesReorder(result.judges);
                     }
-                    //handlePopulateGrid(allSessionBlocks, judges, onSessionBlockUpdate, settings);
                   }}>
                     Populate Grid
                   </button>
@@ -272,29 +253,32 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
                   <div className="flex">
                     <button 
                       className={`px-4 py-2 rounded-l-md transition-colors ${
-                        hasRedConflicts
-                          ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        printDisabled
+                          ? `bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 opacity-70 ${printing ? 'cursor-wait' : 'cursor-not-allowed'}`
                           : 'bg-gray-600 hover:bg-gray-800 text-white'
                       }`} 
                       onClick={() => {
-                        if (hasRedConflicts) return;
-                        void handlePrintMatrix();
+                        if (printDisabled) return;
+                        void printReport('matrix');
                       }}
-                      disabled={hasRedConflicts}
+                      disabled={printDisabled}
+                      aria-busy={printing}
                     >
-                      Print
+                      {printing ? 'Preparing…' : 'Print'}
                     </button>
                     <button 
                       className={`px-2 py-2 rounded-r-md transition-colors border-l ${
-                        hasRedConflicts
-                          ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-600 cursor-not-allowed opacity-70'
+                        printDisabled
+                          ? `bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-600 opacity-70 ${printing ? 'cursor-wait' : 'cursor-not-allowed'}`
                           : 'bg-gray-600 hover:bg-gray-800 text-white border-gray-300 dark:border-gray-500'
                       }`}
                       onClick={() => {
-                        if (hasRedConflicts) return;
+                        if (printDisabled) return;
+                        setPrintError('');
                         setShowPrintDropdown(!showPrintDropdown);
                       }}
-                      disabled={hasRedConflicts}
+                      disabled={printDisabled}
+                      aria-label="More reports"
                     >
                       <FaChevronDown className={`transition-transform ${showPrintDropdown ? 'rotate-180' : ''}`} />
                     </button>
@@ -306,7 +290,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
                         {reportOptions.map(option => (
                           <button
                             key={option.id}
-                            onClick={() => handleGenerateReport(option.id)}
+                            onClick={() => void printReport(option.id)}
                             className="w-full text-left px-3 my-1 py-0 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors whitespace-nowrap"
                           >
                             {option.label}
@@ -314,6 +298,16 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
                         ))}
                       </div>
                     </div>
+                  )}
+                  {printError && !showPrintDropdown && (
+                    // Inline position: index.css pins every `.absolute` in this container (the menu).
+                    <p
+                      className="z-40 mt-1 whitespace-nowrap text-sm text-red-600 dark:text-red-400"
+                      style={{ position: 'absolute', top: '100%', left: 0 }}
+                      role="alert"
+                    >
+                      {printError}
+                    </p>
                   )}
                 </div>
                 {/* Shown with 0 sessions too: publishing then posts a "coming soon" page. */}
@@ -335,7 +329,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
               </span>
             </div>            
             {totalDuration > 0 && (
-              <div className={`text-gray-600 dark:text-gray-400 text-lg ${totalDuration > 120 && 'text-red-500 dark:text-red-400'} w-full md:w-auto`}>
+              <div className={`text-gray-600 dark:text-gray-400 text-lg ${totalDuration > OVERTIME_THRESHOLD_MINUTES && 'text-red-500 dark:text-red-400'} w-full md:w-auto`}>
                 Total Length: <span className="font-bold">{Math.floor(totalDuration / 60) !== 0 && `${Math.floor(totalDuration / 60)}h `}{totalDuration % 60 !== 0 && `${totalDuration % 60}m`}</span>
               </div>
             )}
@@ -348,6 +342,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
             draggedSessionDataRef={draggedSessionDataRef}
             scheduledSessions={scheduledSessions}
             allSessionBlocks={allSessionBlocks}
+            conflictAnalysis={conflictAnalysis}
             onSessionBlocksReplace={onSessionBlocksReplace}
             onSessionDragStart={beginSessionDrag}
           />
@@ -359,11 +354,7 @@ export default function SessionsArea({judges, setJudges, onScheduledSessionsChan
           onSessionDragStart={beginSessionDrag}
           onSessionUnscheduled={(sessionData) => {
             // Find the session block and unschedule it instead of removing it
-            const sessionBlock = allSessionBlocks.find(block => 
-              block.entrantId === sessionData.entrantId && 
-              block.type === sessionData.type && 
-              block.sessionIndex === sessionData.sessionIndex
-            );
+            const sessionBlock = allSessionBlocks.find(block => block.id === sessionData.sessionId);
             
             if (sessionBlock) {
               onSessionBlocksReplace(allSessionBlocks.map((block) => (

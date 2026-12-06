@@ -3,13 +3,7 @@
  * Supports: headings, paragraphs, bold, inline code, links, lists, tables, hr.
  */
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import { escapeHtml } from './escapeHtml';
 
 function inlineFormat(text: string): string {
   let result = '';

@@ -3,7 +3,7 @@ import type { SessionSettings } from '../config/timeConfig';
 import { stripLegacyEndRowIndex } from './scheduleHelpers';
 
 // Storage keys - centralized in one place
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   JUDGES: 'evalmatrix_judges',
   ENTRANTS: 'evalmatrix_entrants',
   SETTINGS: 'evalmatrix_settings',
@@ -11,8 +11,8 @@ const STORAGE_KEYS = {
   PREFERENCE_NOTES: 'evalmatrix_preference_notes',
 } as const;
 
-// Default settings - centralized and consistent
-const DEFAULT_SETTINGS: SessionSettings = {
+// Default settings - the single source for the editor and the Settings modal.
+export const DEFAULT_SETTINGS: Readonly<SessionSettings> = {
   startTime: '09:00',
   oneXLongLength: 40,
   threeX20Length: 20,
@@ -38,6 +38,24 @@ function notifyPersist(operation: string, ok: boolean, error?: unknown): void {
   );
 }
 
+type EntrantListener = (entrants: Entrant[]) => void;
+const entrantListeners = new Set<EntrantListener>();
+
+function notifyEntrantListeners(entrants: Entrant[]): void {
+  entrantListeners.forEach((listener) => listener(entrants));
+}
+
+/**
+ * Calls `listener` with the saved list each time entrants are saved in this
+ * tab. Returns a function that unsubscribes.
+ */
+export function subscribeToEntrants(listener: EntrantListener): () => void {
+  entrantListeners.add(listener);
+  return () => {
+    entrantListeners.delete(listener);
+  };
+}
+
 // Enhanced localStorage service with consistent error handling and logging
 export class LocalStorageService {
   private static logError(operation: string, error: unknown): void {
@@ -55,12 +73,6 @@ export class LocalStorageService {
       return false;
     }
   }
-
-  /*private static logSuccess(operation: string, data?: unknown): void {
-    if (import.meta.env.DEV) {
-      console.log(`LocalStorageService.${operation} succeeded`, data ? `with ${Array.isArray(data) ? data.length : 'data'}` : '');
-    }
-  }*/
 
   // Judges operations (active defaults to true when missing for backward compatibility)
   static getJudges(): Judge[] {
@@ -104,7 +116,6 @@ export class LocalStorageService {
             }
           });
           
-          console.log(`Migrating entrant ${entrant.name}: converted "${entrant.groupsToAvoid}" to ${groupIds.length} IDs`);
           return {
             ...entrant,
             groupsToAvoid: groupIds
@@ -112,8 +123,6 @@ export class LocalStorageService {
         }
         return entrant;
       });
-      
-      //this.logSuccess('getEntrants', migratedEntrants);
       return migratedEntrants;
     } catch (error) {
       this.logError('getEntrants', error);
@@ -124,7 +133,7 @@ export class LocalStorageService {
   static saveEntrants(entrants: Entrant[]): boolean {
     const ok = this.write(STORAGE_KEYS.ENTRANTS, JSON.stringify(entrants), 'saveEntrants');
     if (ok) {
-      window.dispatchEvent(new CustomEvent('entrantsUpdated', { detail: entrants }));
+      notifyEntrantListeners(entrants);
     }
     return ok;
   }
@@ -137,14 +146,12 @@ export class LocalStorageService {
         const parsedSettings = JSON.parse(stored);
         // Merge with defaults to ensure all properties are present
         const settings = { ...DEFAULT_SETTINGS, ...parsedSettings };
-        //this.logSuccess('getSettings', settings);
         return settings;
       }
-      //this.logSuccess('getSettings', 'using defaults');
-      return DEFAULT_SETTINGS;
+      return { ...DEFAULT_SETTINGS };
     } catch (error) {
       this.logError('getSettings', error);
-      return DEFAULT_SETTINGS;
+      return { ...DEFAULT_SETTINGS };
     }
   }
 
@@ -155,7 +162,6 @@ export class LocalStorageService {
   static clearSettings(): void {
     try {
       localStorage.removeItem(STORAGE_KEYS.SETTINGS);
-      //this.logSuccess('clearSettings');
     } catch (error) {
       this.logError('clearSettings', error);
     }
@@ -167,7 +173,6 @@ export class LocalStorageService {
       const stored = localStorage.getItem(STORAGE_KEYS.SESSION_BLOCKS);
       const parsed: SessionBlock[] = stored ? JSON.parse(stored) : [];
       const sessionBlocks = parsed.map(stripLegacyEndRowIndex);
-      //this.logSuccess('getSessionBlocks', sessionBlocks);
       return sessionBlocks;
     } catch (error) {
       this.logError('getSessionBlocks', error);

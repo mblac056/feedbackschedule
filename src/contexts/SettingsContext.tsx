@@ -1,35 +1,37 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SettingsContext, type SettingsContextType } from './SettingsTypes';
 import type { SessionSettings } from '../config/timeConfig';
-import { LocalStorageService } from '../utils/localStorage';
+import { LocalStorageService, STORAGE_KEYS } from '../utils/localStorage';
 
 interface SettingsProviderProps {
   children: ReactNode;
 }
 
 export function SettingsProvider({ children }: SettingsProviderProps) {
-  const [settings, setSettingsState] = useState<SessionSettings>(LocalStorageService.getSettings());
+  const [settings, setSettingsState] = useState<SessionSettings>(() => LocalStorageService.getSettings());
 
-  const loadSettings = () => {
-    const loadedSettings = LocalStorageService.getSettings();
-    setSettingsState(loadedSettings);
-  };
-
-  const setSettings = (newSettings: SessionSettings) => {
-    setSettingsState(newSettings);
-    LocalStorageService.saveSettings(newSettings);
-  };
-
-  // Load settings on mount
-  useEffect(() => {
-    loadSettings();
+  const loadSettings = useCallback(() => {
+    setSettingsState(LocalStorageService.getSettings());
   }, []);
 
-  const value: SettingsContextType = {
-    settings,
-    setSettings,
-    loadSettings,
-  };
+  const setSettings = useCallback((newSettings: SessionSettings) => {
+    setSettingsState(newSettings);
+    LocalStorageService.saveSettings(newSettings);
+  }, []);
+
+  // Keep in step with settings changed in another tab.
+  useEffect(() => {
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEYS.SETTINGS) loadSettings();
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [loadSettings]);
+
+  const value = useMemo<SettingsContextType>(
+    () => ({ settings, setSettings, loadSettings }),
+    [settings, setSettings, loadSettings]
+  );
 
   return (
     <SettingsContext.Provider value={value}>

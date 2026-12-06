@@ -1,10 +1,10 @@
 import { useState, useRef, useCallback } from 'react';
 import { importAssignmentsCSV, type ImportResult } from '../utils/csvImport';
 import type { Judge } from '../types';
-import { saveJudges } from '../utils/localStorage';
 
 interface EmptyStateProps {
-  onJudgesImported?: (judges: Judge[]) => void;
+  /** Receives the imported judges; the caller saves them. */
+  onJudgesImported: (judges: Judge[]) => void;
 }
 
 export default function EmptyState({ onJudgesImported }: EmptyStateProps) {
@@ -31,13 +31,7 @@ export default function EmptyState({ onJudgesImported }: EmptyStateProps) {
       
       if (result.success && result.data) {
         const judgesData = result.data as { judges: Judge[] };
-        // Save judges to localStorage
-        saveJudges(judgesData.judges);
-        
-        // Notify parent component
-        if (onJudgesImported) {
-          onJudgesImported(judgesData.judges);
-        }
+        onJudgesImported(judgesData.judges);
       }
       
       setImportResult(result);

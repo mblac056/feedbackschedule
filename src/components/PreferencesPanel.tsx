@@ -4,7 +4,7 @@ import { useEntrant } from '../contexts/useEntrant.ts';
 import { useJudge } from '../contexts/useJudge';
 import { useSettings } from '../contexts/useSettings.ts';
 import { getCategoryColor } from '../config/categoryConfig';
-import { calculateTotalByeLength } from '../utils/printFiles';
+import { calculateTotalByeLength } from '../utils/scheduleTime';
 import {
   countPreferencePills,
   getAvoidGroupPillStatus,

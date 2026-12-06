@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RiLayoutMasonryFill } from 'react-icons/ri';
 import type { PublishedSchedulePayload } from '../../types/publishedSchedule';
-import { downloadPublishedMatrixPdf } from '../../utils/publishedPdf';
+import { importWithReload } from '../../utils/lazyWithReload';
 import { FLOW_DOCUMENT_SLUG } from '../../utils/personSlugs';
 import MaskIcon from './MaskIcon';
 import ScheduleQrButton from './ScheduleQrButton';
@@ -47,6 +47,8 @@ export default function PublicScheduleHub({ payload, personBasePath, title, show
     setPdfError('');
     setPdfBusy(true);
     try {
+      // The PDF libraries are large: load them only when someone asks for a PDF.
+      const { downloadPublishedMatrixPdf } = await importWithReload(() => import('../../utils/publishedPdf'));
       await downloadPublishedMatrixPdf(payload);
     } catch {
       setPdfError('Could not generate PDF. Please try again.');

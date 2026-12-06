@@ -1,6 +1,6 @@
 import { TIME_CONFIG, getSessionDurationMinutes } from '../config/timeConfig';
 import type { SessionSettings } from '../config/timeConfig';
-import type { SessionBlock, DraggedSessionData, Judge, Entrant } from '../types';
+import type { SessionBlock, Judge, Entrant } from '../types';
 
 export const getSessionDurationInSlots = (
   sessionType: SessionBlock['type'],
@@ -36,18 +36,14 @@ export const doTimeRangesOverlap = (
 
 export const normalizeRoomKey = (room: string): string => room.toLowerCase();
 
-export const roomsMatch = (a?: string, b?: string): boolean => {
-  if (!a || !b) return false;
-  return normalizeRoomKey(a) === normalizeRoomKey(b);
-};
-
 export const hasTimeConflict = (
   scheduledSessions: SessionBlock[],
   judgeId: string,
   startRowIndex: number,
   sessionType: SessionBlock['type'],
   settings: SessionSettings,
-  excludeSession?: DraggedSessionData
+  /** Id of the session being moved, which cannot clash with itself. */
+  excludeSessionId?: string
 ): boolean => {
   const sessionDuration = getSessionDurationInSlots(sessionType, settings);
   const proposedEndRow = startRowIndex + sessionDuration - 1;
@@ -55,14 +51,7 @@ export const hasTimeConflict = (
   return scheduledSessions.some(session => {
     if (session.judgeId !== judgeId) return false;
 
-    if (
-      excludeSession &&
-      session.entrantId === excludeSession.entrantId &&
-      session.type === excludeSession.type &&
-      session.sessionIndex === excludeSession.sessionIndex
-    ) {
-      return false;
-    }
+    if (session.id === excludeSessionId) return false;
 
     const existingStartRow = session.startRowIndex ?? 0;
     const existingDuration = getSessionDurationInSlots(session.type, settings);
@@ -104,116 +93,6 @@ export const isSessionEndingAfterMidnight = (
   return endHour > 24 || (endHour === 24 && endMinute > 0);
 };
 
-export const getSessionConflictSeverity = (
-  session: SessionBlock,
-  scheduledSessions: SessionBlock[],
-  judges: Judge[],
-  entrants: Entrant[],
-  settings: SessionSettings
-): 'red' | 'yellow' | null => {
-  let severity: 'red' | 'yellow' | null = null;
-  const currentJudge = judges.find(j => j.id === session.judgeId);
-  const currentJudgeCategory = currentJudge?.category;
-
-  if (currentJudgeCategory) {
-    const sameCategorySameEntrant = scheduledSessions.some(otherSession => {
-      if (otherSession.id === session.id || otherSession.entrantId !== session.entrantId) {
-        return false;
-      }
-      const otherJudge = judges.find(j => j.id === otherSession.judgeId);
-      return otherJudge?.category === currentJudgeCategory;
-    });
-
-    if (sameCategorySameEntrant && severity !== 'red') {
-      severity = 'yellow';
-    }
-  }
-
-  const sessionStartRow = session.startRowIndex ?? 0;
-  const sessionDuration = getSessionDurationInSlots(session.type, settings);
-  const sessionEndRow = sessionStartRow + sessionDuration - 1;
-
-  const hasEntrantOverlap = scheduledSessions.some(otherSession => {
-    if (otherSession.id === session.id || otherSession.entrantId !== session.entrantId) return false;
-
-    const otherStartRow = otherSession.startRowIndex ?? 0;
-    const otherDuration = getSessionDurationInSlots(otherSession.type, settings);
-    const otherEndRow = otherStartRow + otherDuration - 1;
-
-    return doTimeRangesOverlap(sessionStartRow, sessionEndRow, otherStartRow, otherEndRow);
-  });
-
-  if (hasEntrantOverlap) return 'red';
-
-  if (settings.moving === 'judges') {
-    const currentEntrant = entrants.find(e => e.id === session.entrantId);
-    const currentEntrantRoom = currentEntrant?.roomNumber;
-
-    if (currentEntrantRoom) {
-      let roomOverlapSeverity: 'red' | 'yellow' | null = null;
-
-      for (const otherSession of scheduledSessions) {
-        if (otherSession.id === session.id) continue;
-
-        const otherEntrant = entrants.find(e => e.id === otherSession.entrantId);
-        if (!roomsMatch(otherEntrant?.roomNumber, currentEntrantRoom)) continue;
-
-        const otherStartRow = otherSession.startRowIndex ?? 0;
-        const otherDuration = getSessionDurationInSlots(otherSession.type, settings);
-        const otherEndRow = otherStartRow + otherDuration - 1;
-        const requirePadding = otherSession.entrantId !== session.entrantId;
-
-        const actualOverlaps = doTimeRangesOverlap(
-          sessionStartRow,
-          sessionEndRow,
-          otherStartRow,
-          otherEndRow
-        );
-
-        const overlapsWithPadding = requirePadding
-          ? doTimeRangesOverlap(
-              sessionStartRow,
-              sessionEndRow,
-              otherStartRow,
-              otherEndRow,
-              true
-            )
-          : actualOverlaps;
-
-        if (!overlapsWithPadding) {
-          continue;
-        }
-
-        const bothThreeByTen = session.type === '3x10' && otherSession.type === '3x10';
-
-        // If the sessions only "overlap" due to required transition padding,
-        // this is an alert (yellow), not a critical conflict (red).
-        if (!actualOverlaps) {
-          roomOverlapSeverity = roomOverlapSeverity ?? 'yellow';
-          continue;
-        }
-
-        if (bothThreeByTen) {
-          roomOverlapSeverity = roomOverlapSeverity ?? 'yellow';
-          continue;
-        }
-
-        roomOverlapSeverity = 'red';
-        break;
-      }
-
-      if (roomOverlapSeverity) {
-        if (roomOverlapSeverity === 'red') {
-          return 'red';
-        }
-        severity = severity ?? 'yellow';
-      }
-    }
-  }
-
-  return severity;
-};
-
 export type ConflictSeverity = 'red' | 'yellow';
 
 export type ConflictDetail =
@@ -251,189 +130,238 @@ export type ConflictDetail =
     severity: ConflictSeverity;
   };
 
-export const getConflictDetails = (
+
+type SessionConflictReason =
+  | { type: 'category'; category: string }
+  | { type: 'entrant' }
+  | { type: 'room'; severity: ConflictSeverity }
+  | { type: 'unpaddedChorusChange' };
+
+/** A group has feedback at the same time as a group it asked to avoid. */
+export interface SessionConflict {
+  entrantId: string;
+  entrantName: string;
+  conflictingGroup: string;
+  conflictingEntrantId: string;
+  conflictingEntrantName: string;
+  timeSlot: string;
+}
+
+export type ConflictAnalysis = {
+  /** Block colour for every scheduled session (null = no conflict). */
+  severityBySessionId: Map<string, ConflictSeverity | null>;
+  /** Banner entries: late sessions first, then per-session issues, then judge overtime. */
+  details: ConflictDetail[];
+  /**
+   * Groups-to-avoid overlaps, one per overlapping pair of sessions, from the
+   * avoiding group's side. Drives the preference pills, not block colours.
+   */
+  avoidedGroupOverlaps: SessionConflict[];
+};
+
+/** Judges assigned more than this many minutes get an overtime warning. */
+export const OVERTIME_THRESHOLD_MINUTES = 120;
+
+type RowRange = { start: number; end: number };
+
+const groupBy = <T>(items: T[], keyOf: (item: T) => string | undefined): Map<string, T[]> => {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === undefined) continue;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
+};
+
+/**
+ * Every scheduling-conflict rule in one place. Block colours and banner
+ * entries are both derived from the same per-session reasons, so they
+ * cannot disagree.
+ */
+export const analyzeConflicts = (
   scheduledSessions: SessionBlock[],
   judges: Judge[],
   entrants: Entrant[],
   settings: SessionSettings
-): ConflictDetail[] => {
-  const conflicts = new Set<string>();
-  const conflictList: ConflictDetail[] = [];
+): ConflictAnalysis => {
+  const judgeById = new Map(judges.map(judge => [judge.id, judge]));
+  const entrantById = new Map(entrants.map(entrant => [entrant.id, entrant]));
+  const roomOf = (session: SessionBlock): string | undefined =>
+    entrantById.get(session.entrantId)?.roomNumber || undefined;
 
-  const lateSessions = scheduledSessions.filter(session =>
-    isSessionEndingAfterMidnight(session, settings)
-  );
+  const rangeById = new Map<string, RowRange>();
+  for (const session of scheduledSessions) {
+    const start = session.startRowIndex ?? 0;
+    rangeById.set(session.id, { start, end: start + getSessionDurationInSlots(session.type, settings) - 1 });
+  }
+  const rangeOf = (session: SessionBlock): RowRange => rangeById.get(session.id)!;
+  const overlaps = (a: SessionBlock, b: SessionBlock, requireTimePadding = false): boolean => {
+    const ra = rangeOf(a);
+    const rb = rangeOf(b);
+    return doTimeRangesOverlap(ra.start, ra.end, rb.start, rb.end, requireTimePadding);
+  };
 
+  const sessionsByEntrant = groupBy(scheduledSessions, session => session.entrantId);
+  // Rooms only matter when judges move between groups that stay in their rooms.
+  const sessionsByRoom =
+    settings.moving === 'judges'
+      ? groupBy(scheduledSessions, session => {
+          const room = roomOf(session);
+          return room ? normalizeRoomKey(room) : undefined;
+        })
+      : new Map<string, SessionBlock[]>();
+
+  const reasonsFor = (session: SessionBlock): SessionConflictReason[] => {
+    const reasons: SessionConflictReason[] = [];
+    const ownOtherSessions = (sessionsByEntrant.get(session.entrantId) ?? []).filter(
+      other => other.id !== session.id
+    );
+
+    const category = judgeById.get(session.judgeId ?? '')?.category;
+    if (category && ownOtherSessions.some(other => judgeById.get(other.judgeId ?? '')?.category === category)) {
+      reasons.push({ type: 'category', category });
+    }
+
+    if (ownOtherSessions.some(other => overlaps(session, other))) {
+      reasons.push({ type: 'entrant' });
+    }
+
+    const room = roomOf(session);
+    if (room) {
+      // A group's own sessions are covered by the entrant rule above and need
+      // no changeover buffer, so only other groups in the room count here.
+      const otherGroupsInRoom = (sessionsByRoom.get(normalizeRoomKey(room)) ?? []).filter(
+        other => other.entrantId !== session.entrantId
+      );
+      let roomSeverity: ConflictSeverity | null = null;
+      let missingChangeoverBuffer = false;
+      for (const other of otherGroupsInRoom) {
+        if (overlaps(session, other)) {
+          // Two 3x10 groups can share a room; anything longer cannot.
+          const bothThreeByTen = session.type === '3x10' && other.type === '3x10';
+          roomSeverity = bothThreeByTen ? roomSeverity ?? 'yellow' : 'red';
+          if (roomSeverity === 'red') break;
+        } else if (overlaps(session, other, true)) {
+          missingChangeoverBuffer = true;
+        }
+      }
+      if (roomSeverity) reasons.push({ type: 'room', severity: roomSeverity });
+      else if (missingChangeoverBuffer) reasons.push({ type: 'unpaddedChorusChange' });
+    }
+
+    return reasons;
+  };
+
+  const severityBySessionId = new Map<string, ConflictSeverity | null>();
+  const details: ConflictDetail[] = [];
+  const detailByKey = new Map<string, ConflictDetail>();
+  const addDetail = (key: string, detail: ConflictDetail) => {
+    const existing = detailByKey.get(key);
+    if (!existing) {
+      detailByKey.set(key, detail);
+      details.push(detail);
+    } else if (detail.severity === 'red') {
+      // The banner shows the worst instance (e.g. a room with both a 3x10
+      // share and a real clash), so red always blocks printing/publishing.
+      existing.severity = 'red';
+    }
+  };
+
+  const lateSessions = scheduledSessions.filter(session => isSessionEndingAfterMidnight(session, settings));
   if (lateSessions.length > 0) {
-    conflictList.push({
+    details.push({
       type: 'late',
-      entrantName: lateSessions.map(s => s.entrantName).join(', '),
-      severity: 'yellow'
+      entrantName: lateSessions.map(session => session.entrantName).join(', '),
+      severity: 'yellow',
     });
   }
 
-  scheduledSessions.forEach(session => {
-    const sessionConflictSeverity = getSessionConflictSeverity(
-      session,
-      scheduledSessions,
-      judges,
-      entrants,
-      settings
+  for (const session of scheduledSessions) {
+    const reasons = reasonsFor(session);
+    const isRed = reasons.some(
+      reason => reason.type === 'entrant' || (reason.type === 'room' && reason.severity === 'red')
     );
-    if (!sessionConflictSeverity) {
-      return;
-    }
+    severityBySessionId.set(session.id, isRed ? 'red' : reasons.length > 0 ? 'yellow' : null);
 
-    const currentJudge = judges.find(j => j.id === session.judgeId);
-    const currentJudgeCategory = currentJudge?.category;
-    const currentEntrant = entrants.find(e => e.id === session.entrantId);
-    const currentEntrantRoom = currentEntrant?.roomNumber;
-
-    if (currentJudgeCategory) {
-      const sameCategorySameEntrant = scheduledSessions.some(otherSession => {
-        if (otherSession.id === session.id || otherSession.entrantId !== session.entrantId) {
-          return false;
-        }
-        const otherJudge = judges.find(j => j.id === otherSession.judgeId);
-        return otherJudge?.category === currentJudgeCategory;
-      });
-
-      if (sameCategorySameEntrant) {
-        const conflictKey = `category-${session.entrantId}-${currentJudgeCategory}`;
-        if (!conflicts.has(conflictKey)) {
-          conflicts.add(conflictKey);
-          conflictList.push({
+    const room = roomOf(session) ?? '';
+    for (const reason of reasons) {
+      switch (reason.type) {
+        case 'category':
+          addDetail(`category-${session.entrantId}-${reason.category}`, {
             type: 'category',
             entrantName: session.entrantName,
-            category: currentJudgeCategory,
-            severity: 'yellow'
+            category: reason.category,
+            severity: 'yellow',
           });
-        }
-      }
-    }
-
-    const sessionStartRow = session.startRowIndex ?? 0;
-    const sessionDuration = getSessionDurationInSlots(session.type, settings);
-    const sessionEndRow = sessionStartRow + sessionDuration - 1;
-
-    const hasEntrantOverlap = scheduledSessions.some(otherSession => {
-      if (otherSession.id === session.id || otherSession.entrantId !== session.entrantId) return false;
-
-      const otherStartRow = otherSession.startRowIndex ?? 0;
-      const otherDuration = getSessionDurationInSlots(otherSession.type, settings);
-      const otherEndRow = otherStartRow + otherDuration - 1;
-
-      return doTimeRangesOverlap(sessionStartRow, sessionEndRow, otherStartRow, otherEndRow);
-    });
-
-    if (hasEntrantOverlap) {
-      const conflictKey = `entrant-${session.entrantId}`;
-      if (!conflicts.has(conflictKey)) {
-        conflicts.add(conflictKey);
-        conflictList.push({
-          type: 'entrant',
-          entrantName: session.entrantName,
-          severity: 'red'
-        });
-      }
-    }
-
-    if (settings.moving === 'judges' && currentEntrantRoom) {
-      let hasRoomOverlap = false;
-      let roomOverlapSeverity: ConflictSeverity | null = null;
-
-      for (const otherSession of scheduledSessions) {
-        if (otherSession.id === session.id) continue;
-
-        const otherEntrant = entrants.find(e => e.id === otherSession.entrantId);
-        if (!roomsMatch(otherEntrant?.roomNumber, currentEntrantRoom)) continue;
-
-        const otherStartRow = otherSession.startRowIndex ?? 0;
-        const otherDuration = getSessionDurationInSlots(otherSession.type, settings);
-        const otherEndRow = otherStartRow + otherDuration - 1;
-
-        if (!doTimeRangesOverlap(sessionStartRow, sessionEndRow, otherStartRow, otherEndRow)) {
-          continue;
-        }
-
-        hasRoomOverlap = true;
-        const bothThreeByTen = session.type === '3x10' && otherSession.type === '3x10';
-        if (bothThreeByTen) {
-          if (roomOverlapSeverity === null) {
-            roomOverlapSeverity = 'yellow';
-          }
-        } else {
-          roomOverlapSeverity = 'red';
           break;
-        }
-      }
-
-      if (hasRoomOverlap) {
-        const conflictKey = `room-${normalizeRoomKey(currentEntrantRoom)}`;
-        if (!conflicts.has(conflictKey)) {
-          conflicts.add(conflictKey);
-          conflictList.push({
-            type: 'room',
-            roomNumber: currentEntrantRoom,
-            severity: roomOverlapSeverity ?? 'red'
+        case 'entrant':
+          addDetail(`entrant-${session.entrantId}`, {
+            type: 'entrant',
+            entrantName: session.entrantName,
+            severity: 'red',
           });
-        }
-      }
-
-      if (!hasRoomOverlap) {
-        const hasUnpaddedChorusChange = scheduledSessions.some(otherSession => {
-          if (otherSession.id === session.id) return false;
-
-          const otherEntrant = entrants.find(e => e.id === otherSession.entrantId);
-          if (!roomsMatch(otherEntrant?.roomNumber, currentEntrantRoom)) return false;
-
-          const otherStartRow = otherSession.startRowIndex ?? 0;
-          const otherDuration = getSessionDurationInSlots(otherSession.type, settings);
-          const otherEndRow = otherStartRow + otherDuration - 1;
-
-          return doTimeRangesOverlap(
-            sessionStartRow,
-            sessionEndRow,
-            otherStartRow,
-            otherEndRow,
-            true
-          );
-        });
-
-        if (hasUnpaddedChorusChange) {
-          const conflictKey = `unpaddedChorusChange-${normalizeRoomKey(currentEntrantRoom)}`;
-          if (!conflicts.has(conflictKey)) {
-            conflicts.add(conflictKey);
-            conflictList.push({
-              type: 'unpaddedChorusChange',
-              roomNumber: currentEntrantRoom,
-              entrantName: session.entrantName,
-              severity: 'yellow'
-            });
-          }
-        }
+          break;
+        case 'room':
+          addDetail(`room-${normalizeRoomKey(room)}`, {
+            type: 'room',
+            roomNumber: room,
+            severity: reason.severity,
+          });
+          break;
+        case 'unpaddedChorusChange':
+          addDetail(`unpaddedChorusChange-${normalizeRoomKey(room)}`, {
+            type: 'unpaddedChorusChange',
+            roomNumber: room,
+            entrantName: session.entrantName,
+            severity: 'yellow',
+          });
+          break;
       }
     }
-  });
+  }
 
-  const OVERTIME_THRESHOLD_MINUTES = 120;
-  judges.forEach(judge => {
-    const totalMinutes = getJudgeAssignedTime(judge.id, scheduledSessions, settings);
+  const minutesByJudgeId = new Map<string, number>();
+  for (const session of scheduledSessions) {
+    if (!session.judgeId) continue;
+    minutesByJudgeId.set(
+      session.judgeId,
+      (minutesByJudgeId.get(session.judgeId) ?? 0) + getSessionDurationMinutes(session.type, settings)
+    );
+  }
+  for (const judge of judges) {
+    const totalMinutes = minutesByJudgeId.get(judge.id) ?? 0;
     if (totalMinutes > OVERTIME_THRESHOLD_MINUTES) {
-      const conflictKey = `judgeOvertime-${judge.id}`;
-      if (!conflicts.has(conflictKey)) {
-        conflicts.add(conflictKey);
-        conflictList.push({
-          type: 'judgeOvertime',
-          judgeName: judge.name,
-          totalMinutes,
-          severity: 'yellow'
+      details.push({ type: 'judgeOvertime', judgeName: judge.name, totalMinutes, severity: 'yellow' });
+    }
+  }
+
+  const avoidedGroupOverlaps: SessionConflict[] = [];
+  for (const entrant of entrants) {
+    if (!entrant.groupsToAvoid?.length) continue;
+    const avoided = new Set(entrant.groupsToAvoid);
+    const avoidedSessions = scheduledSessions.filter(
+      other => other.entrantId !== entrant.id && avoided.has(other.entrantId) && entrantById.has(other.entrantId)
+    );
+    for (const session of sessionsByEntrant.get(entrant.id) ?? []) {
+      for (const other of avoidedSessions) {
+        if (!overlaps(session, other)) continue;
+        const otherEntrant = entrantById.get(other.entrantId)!;
+        avoidedGroupOverlaps.push({
+          entrantId: entrant.id,
+          entrantName: entrant.name,
+          conflictingGroup: otherEntrant.name,
+          conflictingEntrantId: otherEntrant.id,
+          conflictingEntrantName: otherEntrant.name,
+          timeSlot: `Row ${rangeOf(session).start}`,
         });
       }
     }
-  });
+  }
 
-  return conflictList;
+  return { severityBySessionId, details, avoidedGroupOverlaps };
 };
 
 export const buildSessionSwapUpdates = (

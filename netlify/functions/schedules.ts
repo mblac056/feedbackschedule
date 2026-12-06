@@ -1,8 +1,13 @@
-import type { Context } from '@netlify/functions';
+import { purgeCache } from '@netlify/functions';
 import { getStore } from '@netlify/blobs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { parsePublishedSchedulePayload, PayloadValidationError } from '../../src/utils/publishedScheduleSchema';
-import { deleteStaleRateLimitBlobs } from '../../src/utils/rateLimitBlobs';
+import {
+  rateLimitBucket,
+  RATE_LIMIT_KEY_PREFIX,
+  RATE_LIMIT_STORE,
+  SCHEDULES_STORE,
+} from '../../src/utils/rateLimitBlobs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Published schedules live this long after their last publish. */
@@ -13,7 +18,10 @@ const CODE_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAX_BODY_CHARS = 512_000;
 const GET_RATE_LIMIT = 60;
 const PUT_RATE_LIMIT = 15;
-const RATE_WINDOW_MS = 60_000;
+/** Netlify's CDN serves a published schedule this long without invoking the function. */
+const CDN_TTL_SECONDS = 60;
+/** ...and may keep serving it this much longer while it refreshes in the background. */
+const CDN_STALE_WHILE_REVALIDATE_SECONDS = 300;
 const ALLOWED_ORIGINS = new Set([
   'https://feedbackschedule.com',
   'https://www.feedbackschedule.com',
@@ -75,6 +83,24 @@ function noCacheHeaders(): Record<string, string> {
   };
 }
 
+function scheduleCacheTag(code: string): string {
+  return `schedule-${code}`;
+}
+
+/**
+ * A live schedule is public and identical for every viewer, so let Netlify's
+ * CDN hold it. Browsers always revalidate; publishing purges the tag.
+ */
+function cdnCacheHeaders(code: string): Record<string, string> {
+  return {
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'Netlify-CDN-Cache-Control': `public, s-maxage=${CDN_TTL_SECONDS}, stale-while-revalidate=${CDN_STALE_WHILE_REVALIDATE_SECONDS}, durable`,
+    'Netlify-Cache-Tag': scheduleCacheTag(code),
+    // CORS headers depend on Origin, so cache a copy per Origin.
+    'Netlify-Vary': 'header=Origin',
+  };
+}
+
 function json(req: Request, status: number, body: unknown, extra?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -87,6 +113,27 @@ function json(req: Request, status: number, body: unknown, extra?: Record<string
   });
 }
 
+/** Only for successful GETs: every other response stays no-store. */
+function cacheableJson(req: Request, code: string, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      ...corsHeaders(req),
+      ...cdnCacheHeaders(code),
+    },
+  });
+}
+
+/** Never fails the publish: without a purge the CDN copy just ages out. */
+async function purgeScheduleCache(code: string): Promise<void> {
+  try {
+    await purgeCache({ tags: [scheduleCacheTag(code)] });
+  } catch (error) {
+    console.error('CDN cache purge failed', { code, error });
+  }
+}
+
 function clientIp(req: Request): string {
   return (
     req.headers.get('x-nf-client-connection-ip') ||
@@ -95,16 +142,18 @@ function clientIp(req: Request): string {
   );
 }
 
-async function enforceRateLimit(
-  req: Request,
-  store: ReturnType<typeof getStore>,
-  kind: 'GET' | 'PUT'
-): Promise<Response | null> {
+/**
+ * Fixed-window counter per IP. Best effort by design: the read-increment-write
+ * is not atomic, so simultaneous requests can undercount a burst slightly.
+ * That is fine for a soft brake on abuse; stale windows are swept by the
+ * cleanup-rate-limits scheduled function.
+ */
+async function enforceRateLimit(req: Request, kind: 'GET' | 'PUT'): Promise<Response | null> {
   // POST (status check) shares the PUT budget.
   const limit = kind === 'GET' ? GET_RATE_LIMIT : PUT_RATE_LIMIT;
-  const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
+  const store = getStore(RATE_LIMIT_STORE);
   const ipHash = hashToken(clientIp(req)).slice(0, 16);
-  const key = `_rl:${kind}:${ipHash}:${bucket}`;
+  const key = `${RATE_LIMIT_KEY_PREFIX}${kind}:${ipHash}:${rateLimitBucket()}`;
   const current = (await store.get(key, { type: 'json' })) as { n?: number } | null;
   const n = (current?.n ?? 0) + 1;
   if (n > limit) {
@@ -112,6 +161,16 @@ async function enforceRateLimit(
   }
   await store.setJSON(key, { n });
   return null;
+}
+
+/** Fails open: a broken limiter must not take the API down with it. */
+async function checkRateLimit(req: Request, kind: 'GET' | 'PUT'): Promise<Response | null> {
+  try {
+    return await enforceRateLimit(req, kind);
+  } catch (error) {
+    console.error('Rate limit check failed', error);
+    return null;
+  }
 }
 
 /** Expiry time in ms, or NaN when the record has no usable timestamps. */
@@ -165,7 +224,7 @@ function sessionCountOf(payload: unknown): number {
   return Array.isArray(sessions) ? sessions.length : 0;
 }
 
-export default async (req: Request, context: Context) => {
+export default async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('', { status: 204, headers: { ...noCacheHeaders(), ...corsHeaders(req) } });
   }
@@ -177,24 +236,16 @@ export default async (req: Request, context: Context) => {
     return json(req, 400, { error: 'Invalid code' });
   }
 
-  const store = getStore('published-schedules');
-  const rateLimitBucket = Math.floor(Date.now() / RATE_WINDOW_MS);
-  context.waitUntil(
-    deleteStaleRateLimitBlobs(store, rateLimitBucket).catch((error) => {
-      console.error('Rate limit blob cleanup failed', error);
-    })
-  );
-
-  try {
-    const limited = await enforceRateLimit(req, store, req.method === 'GET' ? 'GET' : 'PUT');
-    if (limited) return limited;
-  } catch (error) {
-    console.error('Rate limit check failed', error);
-  }
+  const store = getStore(SCHEDULES_STORE);
 
   if (req.method === 'GET') {
+    // Only failed lookups count against the GET limit: viewers sharing venue
+    // Wi-Fi (one NAT IP) must not lock each other out of a real schedule.
+    const notFound = async (error: string) =>
+      (await checkRateLimit(req, 'GET')) ?? json(req, 404, { error });
+
     const raw = await store.get(code, { type: 'json' });
-    if (!raw) return json(req, 404, { error: 'Not found' });
+    if (!raw) return notFound('Not found');
     const record = raw as BlobRecord;
     if (isExpired(record)) {
       if (isTombstoneActive(record)) {
@@ -206,15 +257,18 @@ export default async (req: Request, context: Context) => {
       } else {
         await store.delete(code);
       }
-      return json(req, 404, { error: 'Expired' });
+      return notFound('Expired');
     }
     try {
       parsePublishedSchedulePayload(record.payload);
     } catch {
       return json(req, 422, { error: 'Stored payload is invalid' });
     }
-    return json(req, 200, { payload: record.payload, updatedAt: record.updatedAt });
+    return cacheableJson(req, code, { payload: record.payload, updatedAt: record.updatedAt });
   }
+
+  const limited = await checkRateLimit(req, 'PUT');
+  if (limited) return limited;
 
   if (req.method === 'POST') {
     // Status check: confirms the token owns the code without changing anything.
@@ -293,6 +347,9 @@ export default async (req: Request, context: Context) => {
       console.error('Publish write failed', error);
       return json(req, 500, { error: 'Publish failed' });
     }
+
+    // Before responding, so the publisher's next view is already fresh.
+    await purgeScheduleCache(code);
 
     return json(req, 200, { ok: true, updatedAt: record.updatedAt, expiresAt: record.expiresAt });
   }

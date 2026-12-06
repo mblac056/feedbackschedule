@@ -1,4 +1,5 @@
 import html2pdf from 'html2pdf.js';
+import { escapeHtml } from './escapeHtml';
 import type { Entrant, Judge, EntrantJudgeAssignments } from '../types';
 import { getCategoryColor } from '../config/categoryConfig';
 import { getSettings } from './localStorage';
@@ -50,16 +51,8 @@ export async function generatePreferenceCheckPage(data: PreferenceCheckData): Pr
   const settings = getSettings();
   const feedbackRound = settings.exportName?.trim();
 
-  // Helper function to escape HTML and convert newlines to <br>
-  const escapeHtml = (text: string): string => {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/\n/g, '<br>');
-  };
+  // Notes keep their line breaks.
+  const escapeMultiline = (text: string): string => escapeHtml(text).replace(/\n/g, '<br>');
 
   const title = feedbackRound ? `Preference Check - ${escapeHtml(feedbackRound)}` : 'Preference Check';
 
@@ -144,7 +137,7 @@ export async function generatePreferenceCheckPage(data: PreferenceCheckData): Pr
     html += `<td>${index + 1}</td>`;
     
     // Name column
-    html += `<td><span style="font-weight: 600;">${entrant.name}</span></td>`;
+    html += `<td><span style="font-weight: 600;">${escapeHtml(entrant.name)}</span></td>`;
     
     // Groups to Avoid column
     html += '<td>';
@@ -155,7 +148,7 @@ export async function generatePreferenceCheckPage(data: PreferenceCheckData): Pr
         const pillClass = PILL_CLASS[
           getAvoidGroupPillStatus(hasGroupConflict(data.scheduleConflicts, entrant.id, groupId))
         ];
-        html += `<span class="pill ${pillClass}">${groupName}</span>`;
+        html += `<span class="pill ${pillClass}">${escapeHtml(groupName)}</span>`;
       });
     }
     html += '</td>';
@@ -189,7 +182,7 @@ export async function generatePreferenceCheckPage(data: PreferenceCheckData): Pr
           if (judge.category) {
             html += `<span class="pill-dot" style="background-color: ${dotColor};"></span>`;
           }
-          html += `${judge.name}</span>`;
+          html += `${escapeHtml(judge.name)}</span>`;
         }
       }
       html += '</td>';
@@ -223,7 +216,7 @@ export async function generatePreferenceCheckPage(data: PreferenceCheckData): Pr
     ${data.preferenceNotes ? `
     <div class="notes-section">
       <h3>Notes</h3>
-      <div class="notes-content">${escapeHtml(data.preferenceNotes)}</div>
+      <div class="notes-content">${escapeMultiline(data.preferenceNotes)}</div>
     </div>
     ` : ''}
     <div class="footer">

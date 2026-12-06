@@ -1,6 +1,7 @@
 import type { Judge, SessionBlock, Entrant } from '../types';
 import { getSettings } from './localStorage';
 import { formatTimeForDisplay } from './printHelpers';
+import { escapeHtml } from './escapeHtml';
 import { getSessionDurationMinutes, TIME_CONFIG, type SessionSettings } from '../config/timeConfig';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -14,12 +15,6 @@ export async function generateMatrixPage(
 ): Promise<Blob> {
   const settings = settingsOverride ?? getSettings();
   const getSessionDuration = (t: string) => getSessionDurationMinutes(t as '1xLong' | '3x20' | '3x10', settings);
-  const escapeHtml = (text: string): string => text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
   const feedbackRound = settings.exportName?.trim();
   const title = feedbackRound ? `Schedule Matrix - ${escapeHtml(feedbackRound)}` : 'Schedule Matrix';
   /** Fixed height per time-slot row (px); session rowspan cells use `rowSpan * SLOT_ROW_PX`. */
@@ -83,8 +78,9 @@ export async function generateMatrixPage(
         <tr>
           <th>Time</th>
           ${judges.map(j => {
-            const roomText = settings.moving === 'groups' && j.roomNumber ? `<br>${j.roomNumber}` : '';
-            return `<th>${j.category ? `${j.name}<br />(${j.category})` : j.name}${roomText}</th>`;
+            const roomText = settings.moving === 'groups' && j.roomNumber ? `<br>${escapeHtml(j.roomNumber)}` : '';
+            const name = escapeHtml(j.name);
+            return `<th>${j.category ? `${name}<br />(${escapeHtml(j.category)})` : name}${roomText}</th>`;
           }).join('')}
         </tr>
       </thead>

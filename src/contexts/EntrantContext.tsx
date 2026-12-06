@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { EntrantContext, type EntrantContextType } from './EntrantTypes';
 import type { Entrant } from '../types';
-import { getEntrants } from '../utils/localStorage';
+import { getEntrants, subscribeToEntrants, STORAGE_KEYS } from '../utils/localStorage';
 
 interface EntrantProviderProps {
   children: ReactNode;
@@ -12,14 +12,15 @@ export function EntrantProvider({ children }: EntrantProviderProps) {
   const [entrants, setEntrants] = useState<Entrant[]>(() => getEntrants());
 
   useEffect(() => {
-    const sync = () => setEntrants(getEntrants());
+    // Saves in this tab arrive through the subscription; saves in other
+    // tabs arrive as storage events.
+    const unsubscribe = subscribeToEntrants(setEntrants);
     const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === 'evalmatrix_entrants') sync();
+      if (event.key === STORAGE_KEYS.ENTRANTS) setEntrants(getEntrants());
     };
-    window.addEventListener('entrantsUpdated', sync);
     window.addEventListener('storage', handleStorageChange);
     return () => {
-      window.removeEventListener('entrantsUpdated', sync);
+      unsubscribe();
       window.removeEventListener('storage', handleStorageChange);
     };
   }, []);

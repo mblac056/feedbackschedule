@@ -5,7 +5,6 @@ import { getEntrants, getJudges, getSessionBlocks, getSettings } from '../utils/
 
 export default function PreviewFlowPage() {
   const payload = useMemo(() => {
-    window.dispatchEvent(new Event('evalmatrix:flush-persist'));
     return buildPublishedPayload({
       judges: getJudges(),
       entrants: getEntrants(),

@@ -33,7 +33,6 @@ export const importEvalPreferencesCSV = (
   options: { preferFinalsWhenDifferent?: boolean } = {}
 ): ImportResult<EvalPreferencesImportData> => {
   try {
-    console.log('=== PREFERENCES IMPORT: Starting ===');
     
     const rows = parseSimpleCSV(csvText);
     
@@ -43,8 +42,6 @@ export const importEvalPreferencesCSV = (
         message: 'CSV file is empty or could not be parsed'
       };
     }
-
-    console.log('PREFERENCES IMPORT: Available columns:', Object.keys(rows[0] || {}));
 
     // Validate required columns
     const firstRow = rows[0];
@@ -96,17 +93,6 @@ export const importEvalPreferencesCSV = (
         return;
       }
 
-      console.log(`PREFERENCES IMPORT: Row ${index + 2} - Processing "${groupName}"`);
-      console.log(`  CSV Data:`, {
-        'Eval Type Finals': row['Eval Type Finals'],
-        'Eval Type Semifinals': row['Eval Type Semifinals'],
-        '1st Choice': row['1st Choice'],
-        '2nd Choice': row['2nd Choice'],
-        '3rd Choice': row['3rd Choice'],
-        'Group To Avoid': row['Group To Avoid']
-      });
-      console.log(`  Before: preference = "${existingEntrant.preference}"`);
-
       // Process Groups to Avoid
       const groupToAvoid = row['Group To Avoid']?.trim();
       if (groupToAvoid) {
@@ -121,20 +107,17 @@ export const importEvalPreferencesCSV = (
           // Add the ID if not already present
           if (!existingEntrant.groupsToAvoid.includes(groupToAvoidId)) {
             existingEntrant.groupsToAvoid.push(groupToAvoidId);
-            console.log(`PREFERENCES IMPORT: Row ${index + 2} - Added group to avoid: "${groupToAvoid}" (ID: ${groupToAvoidId})`);
           }
         } else if (!groupToAvoidId) {
           console.warn(`PREFERENCES IMPORT: Row ${index + 2} - Group to avoid "${groupToAvoid}" not found in existing entrants`);
           warnings.push(`Row ${index + 2}: Group to avoid "${groupToAvoid}" not found`);
-        } else {
-          console.log(`PREFERENCES IMPORT: Row ${index + 2} - Skipped self-reference: "${groupToAvoid}"`);
         }
+        // A group listing itself as one to avoid is ignored.
       }
 
       // Process preference from Eval Type columns.
       // Semifinals wins when both semifinals and finals are present, unless
       // preferFinalsWhenDifferent is set and the two values differ.
-      console.log(`  All available columns:`, Object.keys(row));
       
       // Collect all eval type preferences to check for mismatches
       const evalTypePreferences: { [key: string]: string } = {};
@@ -165,26 +148,21 @@ export const importEvalPreferencesCSV = (
 
         if (normalized.includes('3x20')) {
           existingEntrant.preference = '3x20';
-          console.log(`  Set preference to: "3x20"`);
           return true;
         }
         if (normalized.includes('3x10')) {
           existingEntrant.preference = '3x10';
-          console.log(`  Set preference to: "3x10"`);
           return true;
         }
         if (normalized.includes('1xlong')) {
           existingEntrant.preference = '1xLong';
-          console.log(`  Set preference to: "1xLong"`);
           return true;
         }
         if (normalized.includes('none')) {
           existingEntrant.preference = 'None';
-          console.log(`  Set preference to: "None"`);
           return true;
         }
 
-        console.log(`  Preference value "${prefValue}" did not match any known patterns`);
         return false;
       };
 
@@ -193,7 +171,6 @@ export const importEvalPreferencesCSV = (
       const primaryColumn = useFinalsForMismatch ? 'Eval Type Finals' : 'Eval Type Semifinals';
       const primaryValue = useFinalsForMismatch ? finalsPref : semifinalsValue;
       if (primaryValue) {
-        console.log(`  Using preference from ${primaryColumn}: "${primaryValue}"`);
         preferenceSet = applyPreference(primaryValue);
       }
       // Fallback: first non-blank value from other eval type columns
@@ -203,9 +180,7 @@ export const importEvalPreferencesCSV = (
           const isEvalTypeColumn = columnName.toLowerCase().includes('eval type');
           if (isEvalTypeColumn) {
             const prefValue = value?.trim();
-            console.log(`  Checking column "${columnName}": "${prefValue}"`);
             if (prefValue) {
-              console.log(`  Found preference value: "${prefValue}"`);
               if (applyPreference(prefValue)) {
                 preferenceSet = true;
                 break;
@@ -213,10 +188,6 @@ export const importEvalPreferencesCSV = (
             }
           }
         }
-      }
-      
-      if (!preferenceSet) {
-        console.log(`  No preference value found in eval type columns`);
       }
 
       // Process judge preferences (1st, 2nd, 3rd Choice)
@@ -261,23 +232,6 @@ export const importEvalPreferencesCSV = (
 
       entrantsUpdated++;
       
-      console.log(`  After: preference = "${existingEntrant.preference}"`);
-      console.log(`  Final preferences:`, {
-        preference: existingEntrant.preference,
-        judgePreference1: existingEntrant.judgePreference1,
-        judgePreference2: existingEntrant.judgePreference2,
-        judgePreference3: existingEntrant.judgePreference3,
-        groupsToAvoid: existingEntrant.groupsToAvoid
-      });
-      console.log('---');
-    });
-
-    console.log('PREFERENCES IMPORT: Final results:', {
-      totalRows: rows.length,
-      entrantsUpdated,
-      entrantsNotFound,
-      rowsSkipped,
-      warnings: warnings.length
     });
 
     return {

@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
-import { SettingsProvider } from '../contexts'
+import type { Judge } from '../types'
 import { useSessionManagement } from '../hooks/useSessionManagement'
-import { getJudges } from '../utils/localStorage'
 import Header from '../components/Header'
 import JudgesModal from '../components/JudgesModal'
 import EntrantsModal from '../components/EntrantsModal'
@@ -19,12 +18,10 @@ function CreatePage() {
     allSessionBlocks,
     scheduledSessions,
     entrantJudgeAssignments,
-    scheduleConflicts,
+    conflictAnalysis,
     setJudges,
     handleSessionBlocksReplace,
-    handleScheduledSessionsChange,
     handleClearGrid,
-    recheckScheduleConflicts,
     handleUndoGridChange,
     handleRedoGridChange,
     canUndo,
@@ -68,8 +65,8 @@ function CreatePage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleRedoGridChange, handleUndoGridChange]);
 
-  const handleJudgesModalClose = () => {
-    const updatedJudges = getJudges();
+  const handleJudgesSave = (updatedJudges: Judge[]) => {
+    // Sessions with a judge who is now inactive go back to unscheduled.
     const inactiveJudgeIds = new Set(updatedJudges.filter(j => j.active === false).map(j => j.id));
     const nextBlocks = allSessionBlocks.map((block) => (
       block.judgeId && inactiveJudgeIds.has(block.judgeId)
@@ -101,84 +98,81 @@ function CreatePage() {
   }, []);
 
   return (
-    <SettingsProvider>
-      <div 
-        className="min-h-screen relative bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col"
-      >
-        <Header 
-          onOpenJudgesModal={() => setIsJudgesModalOpen(true)}
-          onOpenEntrantsModal={() => setIsEntrantsModalOpen(true)}
-          onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
-          onOpenImportExportModal={() => setIsImportExportModalOpen(true)}
-        />
-        
-        <div className="flex-1">
-          {judges.length === 0 ? (
-            <EmptyState onJudgesImported={(importedJudges) => setJudges(importedJudges)} />
-          ) : (
-            <div className="relative flex h-full items-stretch">
-              <div className="flex-1 min-w-0 overflow-x-auto">
-                <SessionsArea 
-                  judges={judges} 
-                  setJudges={setJudges}
-                  onScheduledSessionsChange={handleScheduledSessionsChange}
-                  scheduledSessions={scheduledSessions}
-                  allSessionBlocks={allSessionBlocks}
-                  onSessionBlocksReplace={handleSessionBlocksReplace}
-                  entrantJudgeAssignments={entrantJudgeAssignments}
-                  scheduleConflicts={scheduleConflicts}
-                  onUndo={handleUndoGridChange}
-                  onRedo={handleRedoGridChange}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
-                />
-              </div>
-              
-              <PreferencesPanel 
+    <div
+      className="min-h-screen relative bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col"
+    >
+      <Header 
+        onOpenJudgesModal={() => setIsJudgesModalOpen(true)}
+        onOpenEntrantsModal={() => setIsEntrantsModalOpen(true)}
+        onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
+        onOpenImportExportModal={() => setIsImportExportModalOpen(true)}
+      />
+      
+      <div className="flex-1">
+        {judges.length === 0 ? (
+          <EmptyState onJudgesImported={(importedJudges) => setJudges(importedJudges)} />
+        ) : (
+          <div className="relative flex h-full items-stretch">
+            <div className="flex-1 min-w-0 overflow-x-auto">
+              <SessionsArea 
                 judges={judges} 
-                entrantJudgeAssignments={entrantJudgeAssignments}
+                setJudges={setJudges}
+                scheduledSessions={scheduledSessions}
                 allSessionBlocks={allSessionBlocks}
-                scheduleConflicts={scheduleConflicts}
                 onSessionBlocksReplace={handleSessionBlocksReplace}
-                isOpen={isPreferencesOpen}
-                onToggle={handlePreferencesToggle}
+                entrantJudgeAssignments={entrantJudgeAssignments}
+                conflictAnalysis={conflictAnalysis}
+                onUndo={handleUndoGridChange}
+                onRedo={handleRedoGridChange}
+                canUndo={canUndo}
+                canRedo={canRedo}
               />
             </div>
-          )}
-        </div>
-
-        <JudgesModal
-          isOpen={isJudgesModalOpen}
-          onClose={() => setIsJudgesModalOpen(false)}
-          onModalClose={handleJudgesModalClose}
-        />
-
-        <EntrantsModal
-          isOpen={isEntrantsModalOpen}
-          onClose={() => setIsEntrantsModalOpen(false)}
-          onModalClose={handleEntrantsModalClose}
-          judges={judges}
-          sessionBlocks={allSessionBlocks}
-          onSessionBlocksReplace={handleSessionBlocksReplace}
-        />
-
-        <SettingsModal
-          isOpen={isSettingsModalOpen}
-          onClose={() => setIsSettingsModalOpen(false)}
-          scheduledSessions={scheduledSessions}
-          onCompleteReset={handleCompleteReset}
-          onClearGrid={handleClearGrid}
-          onSessionLengthsShortened={recheckScheduleConflicts}
-        />
-
-        <ImportExportModal
-          isOpen={isImportExportModalOpen}
-          onClose={() => setIsImportExportModalOpen(false)}
-        />
-
-        <Footer showAdminGuide />
+            
+            <PreferencesPanel 
+              judges={judges} 
+              entrantJudgeAssignments={entrantJudgeAssignments}
+              allSessionBlocks={allSessionBlocks}
+              scheduleConflicts={conflictAnalysis.avoidedGroupOverlaps}
+              onSessionBlocksReplace={handleSessionBlocksReplace}
+              isOpen={isPreferencesOpen}
+              onToggle={handlePreferencesToggle}
+            />
+          </div>
+        )}
       </div>
-    </SettingsProvider>
+
+      <JudgesModal
+        isOpen={isJudgesModalOpen}
+        judges={judges}
+        onClose={() => setIsJudgesModalOpen(false)}
+        onSave={handleJudgesSave}
+      />
+
+      <EntrantsModal
+        isOpen={isEntrantsModalOpen}
+        onClose={() => setIsEntrantsModalOpen(false)}
+        onModalClose={handleEntrantsModalClose}
+        judges={judges}
+        sessionBlocks={allSessionBlocks}
+        onSessionBlocksReplace={handleSessionBlocksReplace}
+      />
+
+      <SettingsModal
+        isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+        scheduledSessions={scheduledSessions}
+        onCompleteReset={handleCompleteReset}
+        onClearGrid={handleClearGrid}
+      />
+
+      <ImportExportModal
+        isOpen={isImportExportModalOpen}
+        onClose={() => setIsImportExportModalOpen(false)}
+      />
+
+      <Footer showAdminGuide />
+    </div>
   )
 }
 

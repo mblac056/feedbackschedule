@@ -8,7 +8,6 @@ export default function PreviewPersonPage() {
   const { personSlug = '' } = useParams<{ personSlug: string }>();
 
   const payload = useMemo(() => {
-    window.dispatchEvent(new Event('evalmatrix:flush-persist'));
     return buildPublishedPayload({
       judges: getJudges(),
       entrants: getEntrants(),

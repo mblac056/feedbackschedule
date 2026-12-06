@@ -3,16 +3,12 @@ import { FaTimes } from 'react-icons/fa';
 import type { SessionBlock } from '../types';
 import { useSettings } from '../contexts/useSettings';
 import type { SessionSettings } from '../config/timeConfig';
-import { LocalStorageService } from '../utils/localStorage';
+import { DEFAULT_SETTINGS, LocalStorageService } from '../utils/localStorage';
+import { TIME_CONFIG } from '../config/timeConfig';
 import { filterCodePrefix, formatCode } from '../utils/publishCodes';
 import { getPublishCredentials } from '../utils/publishStorage';
 import ReserveCodePanel from './ReserveCodePanel';
 import { anySessionLengthIncreased } from '../utils/sessionLengthSettings';
-
-interface Settings extends SessionSettings {
-  feedbackStart: string;
-  moving: 'judges' | 'groups';
-}
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -20,26 +16,13 @@ interface SettingsModalProps {
   scheduledSessions: SessionBlock[];
   onCompleteReset?: () => void;
   onClearGrid?: () => void;
-  onSessionLengthsShortened?: () => void;
 }
 
-const DEFAULT_SETTINGS: Settings = {
-  feedbackStart: '21:00',
-  oneXLongLength: 40,
-  threeX20Length: 20,
-  threeX10Length: 10,
-  startTime: '09:00',
-  moving: 'groups',
-  exportName: '',
-  codePrefix: '',
-  timeFormat: '24h',
-};
 
-
-export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCompleteReset, onClearGrid, onSessionLengthsShortened }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCompleteReset, onClearGrid }: SettingsModalProps) {
   const { setSettings: setContextSettings } = useSettings();
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [originalSettings, setOriginalSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<SessionSettings>(DEFAULT_SETTINGS);
+  const [originalSettings, setOriginalSettings] = useState<SessionSettings>(DEFAULT_SETTINGS);
   const [showResetWarning, setShowResetWarning] = useState(false);
   const [showValidationError, setShowValidationError] = useState(false);
   const [showCompleteResetWarning, setShowCompleteResetWarning] = useState(false);
@@ -50,17 +33,15 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
     if (isOpen) {
       // Load settings from LocalStorageService
       const loadedSettings = LocalStorageService.getSettings();
-      // Convert SessionSettings to Settings by adding feedbackStart
-      const settingsWithFeedback: Settings = {
+      const loadedWithDefaults: SessionSettings = {
         ...loadedSettings,
-        feedbackStart: '21:00', // Default feedback start time
         exportName: loadedSettings.exportName ?? '',
         codePrefix: loadedSettings.codePrefix ?? '',
         timeFormat: loadedSettings.timeFormat ?? '24h',
       };
-      setSettings(settingsWithFeedback);
+      setSettings(loadedWithDefaults);
       // Store the original settings to detect changes
-      setOriginalSettings(settingsWithFeedback);
+      setOriginalSettings(loadedWithDefaults);
       // Reset warnings when modal opens
       setShowResetWarning(false);
       setShowValidationError(false);
@@ -68,10 +49,11 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
     }
   }, [isOpen]);
 
-  const validateSessionLengths = (settings: Settings): boolean => {
-    return settings.oneXLongLength % 5 === 0 && 
-           settings.threeX20Length % 5 === 0 && 
-           settings.threeX10Length % 5 === 0 &&
+  const validateSessionLengths = (settings: SessionSettings): boolean => {
+    const slot = TIME_CONFIG.MINUTES_PER_SLOT;
+    return settings.oneXLongLength % slot === 0 &&
+           settings.threeX20Length % slot === 0 &&
+           settings.threeX10Length % slot === 0 &&
            settings.threeX10Length < settings.threeX20Length &&
            settings.threeX20Length < settings.oneXLongLength;
   };
@@ -104,15 +86,12 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
       timeFormat: settings.timeFormat ?? '24h',
     };
 
-    // Persist settings before grid updates so conflict checks see new durations
+    // Conflicts are derived from context settings, so they update by themselves.
     setContextSettings(sessionSettings);
 
-    if (hasSessionLengthsChanged()) {
-      if (hasAnyLengthIncreased()) {
-        onClearGrid?.();
-      } else {
-        onSessionLengthsShortened?.();
-      }
+    // Longer sessions could overlap their neighbours: clear rather than shift.
+    if (hasSessionLengthsChanged() && hasAnyLengthIncreased()) {
+      onClearGrid?.();
     }
     
     setShowResetWarning(false);
@@ -137,16 +116,7 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
     setSettings(DEFAULT_SETTINGS);
     
     // Update context settings
-    setContextSettings({
-      oneXLongLength: DEFAULT_SETTINGS.oneXLongLength,
-      threeX20Length: DEFAULT_SETTINGS.threeX20Length,
-      threeX10Length: DEFAULT_SETTINGS.threeX10Length,
-      startTime: DEFAULT_SETTINGS.startTime,
-      moving: DEFAULT_SETTINGS.moving as 'judges' | 'groups',
-      exportName: DEFAULT_SETTINGS.exportName ?? '',
-      codePrefix: DEFAULT_SETTINGS.codePrefix ?? '',
-      timeFormat: DEFAULT_SETTINGS.timeFormat,
-    });
+    setContextSettings({ ...DEFAULT_SETTINGS });
     
     // Reset all warning states
     setShowResetWarning(false);
@@ -162,7 +132,7 @@ export default function SettingsModal({ isOpen, onClose, scheduledSessions, onCo
     onClose();
   };
 
-  const handleInputChange = (field: keyof Settings, value: string | number) => {
+  const handleInputChange = (field: keyof SessionSettings, value: string | number) => {
     setSettings(prev => {
       const newSettings = {
         ...prev,
