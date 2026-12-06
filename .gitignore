@@ -24,8 +24,6 @@ dev-dist
 *.njsproj
 *.sln
 *.sw?
-.prettierrc
-.eslintrc.json
 
 # Git worktrees
 .worktrees/
