@@ -328,11 +328,7 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
           onSessionDragStart={beginSessionDrag}
           onSessionUnscheduled={(sessionData) => {
             // Find the session block and unschedule it instead of removing it
-            const sessionBlock = allSessionBlocks.find(block => 
-              block.entrantId === sessionData.entrantId && 
-              block.type === sessionData.type && 
-              block.sessionIndex === sessionData.sessionIndex
-            );
+            const sessionBlock = allSessionBlocks.find(block => block.id === sessionData.sessionId);
             
             if (sessionBlock) {
               onSessionBlocksReplace(allSessionBlocks.map((block) => (

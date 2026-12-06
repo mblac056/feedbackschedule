@@ -4,7 +4,7 @@ import { RiPushpinFill, RiPushpinLine } from 'react-icons/ri';
 import type { DraggedSessionData, SessionBlock } from '../types';
 import { reorderSessionBlocksByEntrants } from '../utils/localStorage';
 import { buildBlocksAfterSessionTypeChange } from '../utils/sessionTypeChange';
-import { parseUnscheduleDropPayload } from '../utils/unscheduleDrop';
+import { parseUnscheduleDropPayload, type UnscheduleDropPayload } from '../utils/unscheduleDrop';
 import { useEntrant } from '../contexts/useEntrant';
 import { useJudge } from '../contexts/useJudge';
 import {
@@ -19,7 +19,7 @@ const PINNED_BAR_HEIGHT_CLASS = 'h-40';
 
 interface UnassignedSessionsProps {
   allSessionBlocks: SessionBlock[];
-  onSessionUnscheduled?: (sessionData: { entrantId: string; type: string; sessionIndex?: number }) => void;
+  onSessionUnscheduled?: (sessionData: UnscheduleDropPayload) => void;
   onSessionBlocksReplace: (blocks: SessionBlock[]) => void;
   onSessionDragStart?: (sessionData: DraggedSessionData) => void;
 }

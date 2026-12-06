@@ -88,7 +88,7 @@ export function useSessionCellDrop({
           timeSlot,
           activeDrag.type,
           settings,
-          activeDrag
+          activeDrag.sessionId
         );
     const nextPreview: DragPreview = {
       judgeId,
@@ -145,19 +145,14 @@ export function useSessionCellDrop({
         return;
       }
 
-      if (hasTimeConflict(scheduledSessions, judgeId, timeSlot, draggedSession.type, settings, draggedSession)) {
+      if (hasTimeConflict(scheduledSessions, judgeId, timeSlot, draggedSession.type, settings, draggedSession.sessionId)) {
         if (import.meta.env.DEV) {
           console.warn('Cannot drop session: time conflict detected');
         }
         return;
       }
 
-      const sessionBlock = allSessionBlocks.find(
-        (block) =>
-          block.entrantId === draggedSession.entrantId &&
-          block.type === draggedSession.type &&
-          block.sessionIndex === draggedSession.sessionIndex
-      );
+      const sessionBlock = allSessionBlocks.find((block) => block.id === draggedSession.sessionId);
 
       if (sessionBlock) {
         onSessionBlocksReplace(applyBlockUpdates(allSessionBlocks, [{

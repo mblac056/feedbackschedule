@@ -1,6 +1,6 @@
 import { TIME_CONFIG, getSessionDurationMinutes } from '../config/timeConfig';
 import type { SessionSettings } from '../config/timeConfig';
-import type { SessionBlock, DraggedSessionData, Judge, Entrant } from '../types';
+import type { SessionBlock, Judge, Entrant } from '../types';
 
 export const getSessionDurationInSlots = (
   sessionType: SessionBlock['type'],
@@ -42,7 +42,8 @@ export const hasTimeConflict = (
   startRowIndex: number,
   sessionType: SessionBlock['type'],
   settings: SessionSettings,
-  excludeSession?: DraggedSessionData
+  /** Id of the session being moved, which cannot clash with itself. */
+  excludeSessionId?: string
 ): boolean => {
   const sessionDuration = getSessionDurationInSlots(sessionType, settings);
   const proposedEndRow = startRowIndex + sessionDuration - 1;
@@ -50,14 +51,7 @@ export const hasTimeConflict = (
   return scheduledSessions.some(session => {
     if (session.judgeId !== judgeId) return false;
 
-    if (
-      excludeSession &&
-      session.entrantId === excludeSession.entrantId &&
-      session.type === excludeSession.type &&
-      session.sessionIndex === excludeSession.sessionIndex
-    ) {
-      return false;
-    }
+    if (session.id === excludeSessionId) return false;
 
     const existingStartRow = session.startRowIndex ?? 0;
     const existingDuration = getSessionDurationInSlots(session.type, settings);

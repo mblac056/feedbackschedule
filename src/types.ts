@@ -48,7 +48,8 @@ export interface SessionBlock {
     entrantName: string;
     type:  '1xLong' | '3x20' | '3x10';
     sessionIndex?: number;
-    sessionId?: string;
+    /** The dragged block's id; lookups use this, never entrant/type/index. */
+    sessionId: string;
     isRemoving?: boolean;
     // Optional metadata for multi-session group moves in the grid.
     groupSessionIds?: string[];
