@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FaCheckCircle, FaChevronDown, FaExclamationTriangle, FaInfoCircle, FaQuestionCircle } from 'react-icons/fa';
+import { FaCheckCircle, FaExclamationTriangle, FaInfoCircle, FaQuestionCircle } from 'react-icons/fa';
 import type { SessionSettings } from '../config/timeConfig';
 import type { Entrant, Judge, SessionBlock } from '../types';
 import {
@@ -53,27 +53,16 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
 
   return (
     <div className="relative shrink-0" ref={containerRef}>
-      <div className="flex">
-        <button
-          type="button"
-          className="px-4 py-2 rounded-l-md transition-colors bg-gray-600 hover:bg-gray-800 text-white"
-          onClick={() => setOpen(o => !o)}
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          title="Double-check the round before printing"
-        >
-          Preflight
-        </button>
-        <button
-          type="button"
-          className="px-2 py-2 rounded-r-md transition-colors border-l bg-gray-600 hover:bg-gray-800 text-white border-gray-300 dark:border-gray-500"
-          onClick={() => setOpen(o => !o)}
-          aria-expanded={open}
-          aria-label="Open preflight checklist"
-        >
-          <FaChevronDown className={`transition-transform ${open ? 'rotate-180' : ''}`} />
-        </button>
-      </div>
+      <button
+        type="button"
+        className="px-4 py-2 rounded-md transition-colors bg-gray-600 hover:bg-gray-800 text-white"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="Double-check the round before printing"
+      >
+        Preflight
+      </button>
 
       {open && (
         <div
