@@ -44,7 +44,7 @@ describe('runPreflight', () => {
   it('passes a complete round', () => {
     const checks = runPreflight(base());
     expect(countPreflightIssues(checks)).toBe(0);
-    expect(byId(base(), 'title')?.detail).toBe('2027 Spring Quartet Finals');
+    expect(byId(base(), 'title')?.value).toBe('2027 Spring Quartet Finals');
   });
 
   it('flags a missing title', () => {

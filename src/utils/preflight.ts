@@ -14,6 +14,8 @@ export interface PreflightCheck {
   status: PreflightStatus;
   label: string;
   detail?: string;
+  /** A setting shown after the label (in bold) so it can be checked by eye. */
+  value?: string;
   /** Names of the judges / groups the check is about, when it fails. */
   items?: string[];
 }
@@ -49,7 +51,7 @@ export function runPreflight({
   const title = settings.exportName?.trim() ?? '';
   checks.push(
     title
-      ? { id: 'title', status: 'ok', label: 'Feedback round title', detail: title }
+      ? { id: 'title', status: 'ok', label: 'Feedback round title', value: title }
       : {
           id: 'title',
           status: 'warn',
