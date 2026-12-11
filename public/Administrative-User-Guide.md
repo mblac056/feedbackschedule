@@ -456,7 +456,7 @@ The **Preflight** button (between Populate/Clear Grid and Print) catches the thi
 | Check | What to look for |
 |-------|------------------|
 | **Feedback round title** | Shows the title at the top, or flags that none is set (Settings → Feedback Round). Printouts and published pages use it |
-| **Publish code prefix** | Shows the prefix, or flags that none is set (Settings → Publish code prefix) |
+| **Publish code prefix** | Flagged only when none is set (Settings → Publish code prefix) |
 | **Room numbers** | **Groups moving to Judges:** every active judge needs a room. **Judges moving to Groups:** every included group needs a room. Lists who is missing one |
 | **O/As** | Lists included groups with no O/A (semi-final or final) |
 | **Quartet finals O/As** | If no quartet has an **O/A Final**, asks **Is this feedback round after the quartet finals?** Answer **Yes** and it flags the missing finals O/As; **No** clears it |

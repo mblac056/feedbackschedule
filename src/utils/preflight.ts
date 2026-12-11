@@ -58,18 +58,15 @@ export function runPreflight({
         }
   );
 
-  // 1b. Publish code prefix (optional, but easy to forget before publishing)
-  const prefix = settings.codePrefix?.trim() ?? '';
-  checks.push(
-    prefix
-      ? { id: 'codePrefix', status: 'ok', label: 'Publish code prefix', detail: prefix }
-      : {
-          id: 'codePrefix',
-          status: 'warn',
-          label: 'No publish code prefix',
-          detail: 'Set it in Settings → Publish code prefix so new codes start with it.',
-        }
-  );
+  // 1b. Publish code prefix: only mentioned when missing.
+  if (!settings.codePrefix?.trim()) {
+    checks.push({
+      id: 'codePrefix',
+      status: 'warn',
+      label: 'No publish code prefix',
+      detail: 'Set it in Settings → Publish code prefix so new codes start with it.',
+    });
+  }
 
   // 2. Room numbers for whoever stays put
   if (settings.moving === 'groups') {

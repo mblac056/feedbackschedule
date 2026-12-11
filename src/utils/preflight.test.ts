@@ -52,7 +52,7 @@ describe('runPreflight', () => {
   });
 
   it('flags a missing publish code prefix', () => {
-    expect(byId(base(), 'codePrefix')).toMatchObject({ status: 'ok', detail: 'ONT' });
+    expect(byId(base(), 'codePrefix')).toBeUndefined();
     expect(byId(base({ settings: { ...settings, codePrefix: '' } }), 'codePrefix')?.status).toBe('warn');
   });
 
