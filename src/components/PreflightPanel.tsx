@@ -72,12 +72,15 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
           className="absolute top-full left-0 mt-1 z-50 w-[min(26rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto bg-white dark:bg-gray-800 border border-[var(--primary-color)] rounded-md shadow-lg p-3 text-sm text-gray-700 dark:text-gray-200"
         >
           <div className="mb-2">
-            <div className="text-base font-bold text-gray-900 dark:text-gray-100">
-              {settings.exportName?.trim() || <span className="italic font-normal text-gray-500">Untitled feedback round</span>}
+            <div className="text-gray-900 dark:text-gray-100">
+              Feedback round title:{' '}
+              {settings.exportName?.trim()
+                ? <span className="font-bold">{settings.exportName.trim()}</span>
+                : <span className="italic text-gray-500">not set</span>}
             </div>
           </div>
           <ul className="space-y-2">
-            {checks.map(check => {
+            {checks.filter(check => !(check.id === 'title' && check.status === 'ok')).map(check => {
               const { icon: Icon, className, label } = STATUS_ICON[check.status];
               const items = check.items ?? [];
               return (
@@ -85,7 +88,7 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
                   <Icon className={`mt-0.5 shrink-0 ${className}`} aria-label={label} />
                   <div className="min-w-0">
                     <div className="font-medium">{check.label}</div>
-                    {check.detail && !(check.id === 'title' && check.status === 'ok') && (
+                    {check.detail && (
                       <div className="text-xs text-gray-500 dark:text-gray-400">{check.detail}</div>
                     )}
                     {items.length > 0 && (
