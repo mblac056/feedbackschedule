@@ -13,6 +13,7 @@ import { getSessionDurationMinutes, TIME_CONFIG } from "../config/timeConfig";
 import { getPopulateBlockedReason, populateGrid } from "../utils/populateGrid";
 import { OVERTIME_THRESHOLD_MINUTES, type ConflictAnalysis } from "../utils/scheduleHelpers";
 import PublishControls from "./PublishControls";
+import PreflightPanel from "./PreflightPanel";
 
 
 type SessionsAreaProps = {
@@ -249,6 +250,12 @@ export default function SessionsArea({judges, setJudges, scheduledSessions, allS
                     Populate Grid
                   </button>
                   )}
+                <PreflightPanel
+                  settings={settings}
+                  judges={activeJudges}
+                  entrants={entrants}
+                  allSessionBlocks={allSessionBlocks}
+                />
                 <div className="relative print-dropdown-container shrink-0">
                   <div className="flex">
                     <button 
