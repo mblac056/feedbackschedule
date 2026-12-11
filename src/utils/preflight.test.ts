@@ -10,6 +10,7 @@ const settings: SessionSettings = {
   threeX10Length: 10,
   moving: 'groups',
   exportName: '2027 Spring Quartet Finals',
+  codePrefix: 'ONT',
   timeFormat: '24h',
 };
 
@@ -48,6 +49,11 @@ describe('runPreflight', () => {
 
   it('flags a missing title', () => {
     expect(byId(base({ settings: { ...settings, exportName: '  ' } }), 'title')?.status).toBe('warn');
+  });
+
+  it('flags a missing publish code prefix', () => {
+    expect(byId(base(), 'codePrefix')).toMatchObject({ status: 'ok', detail: 'ONT' });
+    expect(byId(base({ settings: { ...settings, codePrefix: '' } }), 'codePrefix')?.status).toBe('warn');
   });
 
   it('checks judge rooms when groups move, group rooms when judges move', () => {
