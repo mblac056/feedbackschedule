@@ -11,7 +11,7 @@ import { createNameToIdMapper } from './nameToIdMapper';
  * Import entrants from a DRCJ Report CSV
  *
  * Expected CSV format:
- * - OA (O/A SF score)
+ * - OA (order of appearance: finals for choruses, semifinals for quartets)
  * - Group Name (required)
  * - BHS ID, District, Division, Area, Chapter(s), Director/Participant(s)
  * - Estimated POS, Evaluation?, Score/Eval-Only?, Award(s), Chart(s)
@@ -68,14 +68,16 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
         return;
       }
 
-      // Parse O/A SF score
+      // Parse O/A
       const parseNumber = (value: string | undefined): number | undefined => {
         if (!value) return undefined;
         const num = parseFloat(value);
         return isNaN(num) ? undefined : num;
       };
 
-      const overallSF = parseNumber(row['OA']);
+      // Choruses compete in a single round, so their O/A is a finals O/A;
+      // quartet reports are for the semifinals.
+      const oa = parseNumber(row['OA']);
 
       // Create entrant object (without groups to avoid for now)
       const entrant: Entrant = {
@@ -88,8 +90,8 @@ export const importDRCJReportCSV = (csvText: string, fileName?: string): ImportR
         judgePreference3: '',
         includeInSchedule: false, // Default to false for new imports
         roomNumber: undefined,
-        overallSF,
-        overallF: undefined, // Not available in DRCJ Report format
+        overallSF: isChorusImport ? undefined : oa,
+        overallF: isChorusImport ? oa : undefined,
         score: undefined, // Not available in DRCJ Report format
         groupType: isChorusImport ? 'Chorus' : 'Quartet',
         pos: isChorusImport && hasEstimatedPOSColumn && !isNaN(estimated_pos) ? estimated_pos : null,

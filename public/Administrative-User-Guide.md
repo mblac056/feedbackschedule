@@ -129,6 +129,7 @@ On narrow screens the same actions live in the hamburger menu.
 |---------|----------------|
 | **Populate Grid** | Auto-places unscheduled sessions (only when nothing is scheduled yet) |
 | **Clear Grid** | Unschedules everything after confirm; session *blocks* remain in Unassigned |
+| **Preflight** | Opens a checklist to double-check the round before printing (see [Preflight checklist](#preflight-checklist)) |
 | **Print** | Prints the Feedback Matrix; disabled if any **red** conflict exists |
 | Print dropdown | Other reports (see [Printable reports](#15-printable-reports)) |
 | **Publish** | Shareable code / preview (see [Preview and publish](#17-preview-and-publish)); disabled on red conflicts. Below it, a status line shows the code and whether attendees see the latest version |
@@ -183,6 +184,7 @@ Shown on the empty create page as **Import Judges from CSV**.
 **Manage Entrants** → **Import Entrants** → **Import Entrants from CSV**.
 
 - Expects **DRCJ Report** format (Group Name, OA, Shared Members, and related columns)  
+- Chorus vs quartet comes from the file name (contains “chorus” → Chorus). Choruses sing one round, so a chorus **OA** imports as **O/A Final**; a quartet **OA** imports as **O/A Semi-Final**  
 - Missing **Group Name** fails loudly  
 
 ### Eval Preferences → Preferences
@@ -446,6 +448,21 @@ These will not block Print/Publish. Change them for protocol if you want; they w
 | **Judge {name} is scheduled for {Xh Ym} of sessions** | Judge load over **2 hours** |
 
 Preference-panel reds (avoid conflicts, mismatched types) are a separate, always-visible trade-off view. **Zero red is not always possible.** The goal is awareness, not a perfect score.
+
+### Preflight checklist
+
+The **Preflight** button (between Populate/Clear Grid and Print) catches the things that are easy to miss and that the banners and Preferences panel don’t flag. Click it before printing; it checks the round as it stands and keeps updating while open. It never blocks Print or Publish.
+
+| Check | What to look for |
+|-------|------------------|
+| **Feedback round title** | Shows the title at the top, or flags that none is set (Settings → Feedback Round). Printouts and published pages use it |
+| **Publish code prefix** | Flagged only when none is set (Settings → Publish code prefix) |
+| **Room numbers** | **Groups moving to Judges:** every active judge needs a room. **Judges moving to Groups:** every included group needs a room. Lists who is missing one |
+| **O/As** | Lists included groups with no O/A (semi-final or final) |
+| **Quartet finals O/As** | If no quartet has an **O/A Final**, asks **Is this feedback round after the quartet finals?** Answer **Yes** and it flags the missing finals O/As; **No** clears it |
+| **Sessions not on the grid** | Groups with sessions still in Unassigned — they won’t appear on any printout |
+| **No session type chosen** | Included groups with no Preference default to **3x20**; confirm that’s what they want |
+| **Start time** | Shown for a quick sanity check against the event schedule |
 
 ---
 
@@ -725,11 +742,12 @@ Clearing site data in the browser wipes the unpublished schedule. Export first.
 9. Drag, swap, multi-select, and type-change as needed  
 10. Clear **red** conflicts; decide which **yellow** alerts you’ll accept  
 11. If **Judges moving to Groups:** print **Shared Room Guide**, gather room capacities, assign entrant **Rooms** (ideally ahead of contest using prior placements for priority)  
-12. **Export** JSON backup  
-13. Print Matrix, Judge/Entrant schedules, Labels, Announcements, Flow, Preference Check, Shared Room Guide as needed  
-14. **Preview**, then **Publish**; copy code; generate QR from the hub  
-15. Brief judges: open their person link, leave the page up during sessions, optionally enable timer sounds  
-16. Re-**Publish** whenever the status line says **Unpublished changes** so phones see the update (codes stay live 90 days after the last publish)  
+12. Run **Preflight** — title, room numbers, O/As, anything left in Unassigned  
+13. **Export** JSON backup  
+14. Print Matrix, Judge/Entrant schedules, Labels, Announcements, Flow, Preference Check, Shared Room Guide as needed  
+15. **Preview**, then **Publish**; copy code; generate QR from the hub  
+16. Brief judges: open their person link, leave the page up during sessions, optionally enable timer sounds  
+17. Re-**Publish** whenever the status line says **Unpublished changes** so phones see the update (codes stay live 90 days after the last publish)  
 
 ---
 
