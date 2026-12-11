@@ -455,7 +455,7 @@ The **Preflight** button (between Populate/Clear Grid and Print) catches the thi
 
 | Check | What to look for |
 |-------|------------------|
-| **Feedback round title** | Shows the title at the top, or flags that none is set (Settings → Feedback Round). Printouts and published pages use it |
+| **Feedback round title** | The top of the panel reads **Feedback round title:** followed by the title (or *not set*, with a warning). Set it in Settings → Feedback Round; printouts and published pages use it |
 | **Publish code prefix** | Flagged only when none is set (Settings → Publish code prefix) |
 | **Room numbers** | **Groups moving to Judges:** every active judge needs a room. **Judges moving to Groups:** every included group needs a room. Lists who is missing one |
 | **O/As** | Lists included groups with no O/A (semi-final or final) |
