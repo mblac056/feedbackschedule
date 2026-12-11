@@ -3,7 +3,6 @@ import { FaCheckCircle, FaChevronDown, FaExclamationTriangle, FaInfoCircle, FaQu
 import type { SessionSettings } from '../config/timeConfig';
 import type { Entrant, Judge, SessionBlock } from '../types';
 import {
-  countPreflightIssues,
   runPreflight,
   type AfterQuartetFinals,
   type PreflightStatus,
@@ -35,7 +34,6 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
     () => runPreflight({ settings, judges, entrants, allSessionBlocks, afterQuartetFinals }),
     [settings, judges, entrants, allSessionBlocks, afterQuartetFinals]
   );
-  const issueCount = countPreflightIssues(checks);
 
   useEffect(() => {
     if (!open) return;
@@ -55,27 +53,27 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
 
   return (
     <div className="relative shrink-0" ref={containerRef}>
-      <button
-        type="button"
-        className={`px-4 py-1.5 rounded-md transition-colors flex items-center gap-2 border-2 bg-white dark:bg-gray-900 ${
-          issueCount > 0
-            ? 'border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-            : 'border-green-600 text-green-700 dark:text-green-300 hover:bg-green-50 dark:hover:bg-green-950/40'
-        }`}
-        onClick={() => setOpen(o => !o)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title="Double-check the round before printing"
-      >
-        {issueCount > 0 ? <FaExclamationTriangle aria-hidden /> : <FaCheckCircle aria-hidden />}
-        Preflight
-        {issueCount > 0 && (
-          <span className="bg-amber-500 text-white text-xs font-bold rounded-full px-1.5 min-w-5 text-center">
-            {issueCount}
-          </span>
-        )}
-        <FaChevronDown className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
-      </button>
+      <div className="flex">
+        <button
+          type="button"
+          className="px-4 py-2 rounded-l-md transition-colors bg-gray-600 hover:bg-gray-800 text-white"
+          onClick={() => setOpen(o => !o)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          title="Double-check the round before printing"
+        >
+          Preflight
+        </button>
+        <button
+          type="button"
+          className="px-2 py-2 rounded-r-md transition-colors border-l bg-gray-600 hover:bg-gray-800 text-white border-gray-300 dark:border-gray-500"
+          onClick={() => setOpen(o => !o)}
+          aria-expanded={open}
+          aria-label="Open preflight checklist"
+        >
+          <FaChevronDown className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
 
       {open && (
         <div
