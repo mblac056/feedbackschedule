@@ -72,7 +72,6 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
           className="absolute top-full left-0 mt-1 z-50 w-[min(26rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto bg-white dark:bg-gray-800 border border-[var(--primary-color)] rounded-md shadow-lg p-3 text-sm text-gray-700 dark:text-gray-200"
         >
           <div className="mb-2">
-            <div className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Preflight</div>
             <div className="text-base font-bold text-gray-900 dark:text-gray-100">
               {settings.exportName?.trim() || <span className="italic font-normal text-gray-500">Untitled feedback round</span>}
             </div>
@@ -130,9 +129,6 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
               );
             })}
           </ul>
-          <p className="mt-3 pt-2 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
-            Conflicts and preference matches are shown on the grid and in the Preferences pane.
-          </p>
         </div>
       )}
     </div>
