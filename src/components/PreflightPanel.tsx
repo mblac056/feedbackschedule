@@ -30,9 +30,10 @@ export default function PreflightPanel({ settings, judges, entrants, allSessionB
   const [afterQuartetFinals, setAfterQuartetFinals] = useState<AfterQuartetFinals>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Only run while the panel is open; it stays live while open so fixes show up.
   const checks = useMemo(
-    () => runPreflight({ settings, judges, entrants, allSessionBlocks, afterQuartetFinals }),
-    [settings, judges, entrants, allSessionBlocks, afterQuartetFinals]
+    () => (open ? runPreflight({ settings, judges, entrants, allSessionBlocks, afterQuartetFinals }) : []),
+    [open, settings, judges, entrants, allSessionBlocks, afterQuartetFinals]
   );
 
   useEffect(() => {
