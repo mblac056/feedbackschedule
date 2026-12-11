@@ -107,7 +107,7 @@ export default function JudgesModal({ isOpen, judges: currentJudges, onClose, on
         </div>
       )}
       <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[60] p-4" onClick={handleCloseClick}>
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-700" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-700" onClick={(e) => e.stopPropagation()}>
         <div className="bg-gray-600 text-white p-6 flex justify-between items-center">
           <div>
             <h2 className="text-2xl font-bold">Manage Judges</h2>
